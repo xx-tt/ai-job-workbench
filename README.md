@@ -335,9 +335,9 @@ ai_job_workbench/
 
 - **滚动进场**：`directives/motion.ts` 提供 `v-reveal`，用单例 `IntersectionObserver` 在元素进入视口时淡入上移，首屏 KPI、工作流节点、区块标题与正文按 70~110ms 错峰；首屏元素挂载即放行，`ScrollProgress` 的滚动探测里再补一次 `settleReveals()` 兜底，避免后台标签页或 IO 被节流时内容因动效而消失。
 - **数字递增**：`v-count` 用 rAF + easeOutCubic 把 KPI 与台账数字从当前值递增到新值，接口数据到达时不是硬跳；`prefers-reduced-motion` 下直接显示终值。
-- **进度反馈**：`components/ScrollProgress.vue` 顶部 3px 渐变进度条 + 滚动超过一屏后淡入的「回到顶部」按钮（显示当前 `02 / 11`）；同一次滚动探测会写入 `--rail-progress`，让区块左侧的动线竖线随阅读进度被主色填满。
+- **进度反馈**：`components/ScrollProgress.vue` 顶部 3px 渐变进度条 + 滚动超过一屏后淡入的「回到顶部」按钮（显示当前 `02 / 11`）；同一次滚动探测还负责 `settleReveals()` 兜底。区块左侧竖线只保留极淡的灰色动线引导、不随进度染色，避免和顶部进度条重复形成第二条「滚动条」。
 - **导航联动**：`AppRail` 的高亮底色改为一块会滑动的指示条（0.32s 缓动跟随 active 项，布局未完成时保留旧位置），`SectionShell` 的序号圆点在当前区块点亮；点击任意锚点后 `scrollToSection` 给目标加 1.4s 的 `is-target`，表现为序号圆点扩散光环 + 标题短暂着色，跳转有明确落点。
 - **微交互**：主按钮 hover 高光扫过、按钮与工作流卡片按压反馈、KPI 面板跟随鼠标的柔光、工作流链路下方 7s 循环流光带、窄屏目录抽屉条目错峰滑入、Element 按钮 `:active` 下沉。
 - **无障碍**：`global.css` 统一响应 `prefers-reduced-motion`，关闭全部动画/过渡/平滑滚动；JS 侧 `prefersReducedMotion()` 同步跳过进场、数字递增与落点动画。
 
-**验证**：`vue-tsc` + `npm run build` 通过；无头 Edge 在 1440 / 390 两种宽度下核对首屏与滚动中部。由于无头浏览器的虚拟时间不推进 CSS 过渡，终态改用 `--force-prefers-reduced-motion` 截图核对：内容完整、进度条与动线进度一致、侧栏指示条/序号圆点/回到顶部按钮均与当前区块同步。
+**验证**：`vue-tsc` + `npm run build` 通过；无头 Edge 在 1440 / 390 两种宽度下核对首屏与滚动中部。由于无头浏览器的虚拟时间不推进 CSS 过渡，终态改用 `--force-prefers-reduced-motion` 截图核对：内容完整、顶部进度条与当前区块一致、侧栏指示条/序号圆点/回到顶部按钮同步，左侧动线为淡灰不抢眼。

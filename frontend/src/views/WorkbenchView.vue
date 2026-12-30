@@ -582,18 +582,12 @@ onMounted(loadOverview)
 .secs::before {
   content: '';
   position: absolute;
-  left: 19px;
+  left: 19.5px;
   top: 92px;
   bottom: 72px;
-  width: 2px;
-  /* --rail-progress 由滚动进度组件实时写入，竖线随阅读进度被主色填满 */
-  background: linear-gradient(
-    to bottom,
-    var(--brand) 0,
-    var(--brand) var(--rail-progress, 0%),
-    var(--line) var(--rail-progress, 0%),
-    var(--line) 100%
-  );
+  width: 1px;
+  /* 只做极淡的动线引导，不再随滚动染色：阅读进度由顶部进度条与侧栏指示条表达 */
+  background: var(--line);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 60px, #000 calc(100% - 60px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 60px, #000 calc(100% - 60px), transparent);
   z-index: 0;

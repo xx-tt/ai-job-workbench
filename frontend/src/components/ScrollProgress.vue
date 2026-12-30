@@ -13,15 +13,6 @@ const measure = () => {
   const max = document.documentElement.scrollHeight - window.innerHeight
   progress.value = max > 0 ? Math.min(Math.max(window.scrollY / max, 0), 1) : 0
   showTop.value = window.scrollY > window.innerHeight * 0.8
-
-  // 左侧动线竖线随滚动被主色"填满"，和侧栏高亮是同一套滚动进度
-  const secs = document.querySelector<HTMLElement>('.secs')
-  if (secs) {
-    const rect = secs.getBoundingClientRect()
-    const probe = window.innerHeight * 0.45
-    const p = Math.min(Math.max((probe - rect.top) / Math.max(rect.height, 1), 0), 1)
-    secs.style.setProperty('--rail-progress', `${(p * 100).toFixed(2)}%`)
-  }
   settleReveals()
 }
 
