@@ -30,6 +30,26 @@ class CozeApiClientTest {
     }
 
     @Test
+    void multipartBodyContainsFileFieldAndBytes() {
+        byte[] content = "%PDF-1.4 test".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] body = CozeApiClient.buildMultipartBody("BOUNDARY123", "resume.pdf", content);
+        String text = new String(body, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertTrue(text.startsWith("--BOUNDARY123\r\n"));
+        assertTrue(text.contains("name=\"file\"; filename=\"resume.pdf\""));
+        assertTrue(text.contains("Content-Type: application/pdf"));
+        assertTrue(text.contains("%PDF-1.4 test"));
+        assertTrue(text.endsWith("\r\n--BOUNDARY123--\r\n"));
+    }
+
+    @Test
+    void safeFileNameFallsBackForNonAsciiOrNonPdf() {
+        assertEquals("resume.pdf", CozeApiClient.safeFileName("resume-中文.pdf"));
+        assertEquals("resume.pdf", CozeApiClient.safeFileName("notes.txt"));
+        assertEquals("resume.pdf", CozeApiClient.safeFileName(null));
+        assertEquals("my-resume_v2.pdf", CozeApiClient.safeFileName("my-resume_v2.pdf"));
+    }
+
+    @Test
     void exceptionIncludesLogIdAndHint() {
         CozeApiException ex = new CozeApiException(4100, "authentication is invalid",
                 "20261230TESTLOGID", CozeApiClient.explain(4100, "authentication is invalid"));

@@ -14,8 +14,10 @@ import teach.aistar.mapper.JobMatchMapper;
 import teach.aistar.mapper.ResumeMapper;
 import teach.aistar.model.Resume;
 import teach.aistar.model.WorkflowRunResult;
+import teach.aistar.util.CozeApiClient;
 import teach.aistar.util.WorkflowJsonUtils;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +25,10 @@ import java.util.Map;
 
 /**
  * 页面1「AI 简历解析」的业务链路：
- * PDF → 七牛云公网 URL → 扣子 W1 工作流（入参 jianli）→ 解析 output_list → 落库
+ * PDF → 扣子文件服务 file_id → 扣子 W1 工作流（入参 jianli）→ 解析 output_list → 落库
+ * <p>
+ * 七牛云上传保留为可选的 URL 留存：七牛测试域名如果被回收（解析到 127.0.0.1/连接被拒），
+ * W1 依然可以通过扣子 file_id 读取 PDF，不再出现「未提供具体简历内容」的空解析。
  */
 @Service
 public class ResumeService {
@@ -32,6 +37,7 @@ public class ResumeService {
 
     private final CozeWorkflowService workflowService;
     private final CozeProperties properties;
+    private final CozeApiClient cozeApiClient;
     private final QiniuService qiniuService;
     private final ResumeMapper resumeMapper;
     private final JobMatchMapper jobMatchMapper;
@@ -40,11 +46,12 @@ public class ResumeService {
     private final ApplicationMapper applicationMapper;
 
     public ResumeService(CozeWorkflowService workflowService, CozeProperties properties,
-                         QiniuService qiniuService, ResumeMapper resumeMapper,
+                         CozeApiClient cozeApiClient, QiniuService qiniuService, ResumeMapper resumeMapper,
                          JobMatchMapper jobMatchMapper, InterviewMapper interviewMapper,
                          CareerPlanMapper careerPlanMapper, ApplicationMapper applicationMapper) {
         this.workflowService = workflowService;
         this.properties = properties;
+        this.cozeApiClient = cozeApiClient;
         this.qiniuService = qiniuService;
         this.resumeMapper = resumeMapper;
         this.jobMatchMapper = jobMatchMapper;
@@ -64,7 +71,8 @@ public class ResumeService {
             throw new IllegalArgumentException("请先选择要解析的 PDF 简历");
         }
 
-        // 1. 逐个上传七牛，拿公网 URL
+        // 1. 逐个上传：主通道走扣子文件服务拿 file_id（不依赖公网域名）；七牛仅做可选留存，失败不阻断
+        List<String> fileIds = new ArrayList<>();
         List<String> urls = new ArrayList<>();
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty()) {
@@ -74,16 +82,33 @@ public class ResumeService {
             if (!name.toLowerCase().endsWith(".pdf")) {
                 throw new IllegalArgumentException("只支持 PDF 简历文件：" + name);
             }
-            urls.add(qiniuService.uploadFile(file));
+            final byte[] bytes;
+            try {
+                bytes = file.getBytes();
+            } catch (IOException e) {
+                throw new IllegalStateException("读取上传文件失败：" + name, e);
+            }
+            fileIds.add(cozeApiClient.uploadFile(bytes, name));
+            String url = null;
+            try {
+                url = qiniuService.uploadFile(file);
+            } catch (Exception e) {
+                log.warn("七牛上传失败，已跳过（解析改由扣子 file_id 完成）：{}", e.getMessage());
+            }
+            urls.add(url == null ? "" : url);
         }
-        if (urls.isEmpty()) {
+        if (fileIds.isEmpty()) {
             throw new IllegalArgumentException("没有可解析的文件");
         }
 
-        // 2. 调 W1：开始节点参数名为 jianli（Array<File>）
+        // 2. 调 W1：开始节点参数名为 jianli（Array<File>），元素用扣子 file_id 引用
+        List<String> fileRefs = new ArrayList<>();
+        for (String fileId : fileIds) {
+            fileRefs.add("{\"file_id\":\"" + fileId + "\"}");
+        }
         WorkflowRunResult result = workflowService.run(
                 properties.getWorkFlowResumeId(),
-                Map.of("jianli", urls)
+                Map.of("jianli", fileRefs)
         );
         if (!result.isSuccess()) {
             throw new IllegalStateException("简历解析工作流执行失败：" + result.getMsg());
@@ -105,8 +130,9 @@ public class ResumeService {
                 resume.setBeijing(WorkflowJsonUtils.getString(item, "beijing", ""));
                 resume.setJingli(WorkflowJsonUtils.getString(item, "jingli", ""));
                 resume.setYoushi(WorkflowJsonUtils.getString(item, "youshi", ""));
-                // 多文件时按顺序取 URL，超出则留空
-                resume.setFileUrl(i < urls.size() ? urls.get(i) : null);
+                // 多文件时按顺序取七牛 URL，七牛不可用则留空（解析不依赖它）
+                String fileUrl = i < urls.size() ? urls.get(i) : "";
+                resume.setFileUrl(fileUrl == null || fileUrl.isBlank() ? null : fileUrl);
                 parsed.add(resume);
             }
         }

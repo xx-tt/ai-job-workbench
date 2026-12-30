@@ -291,3 +291,15 @@ ai_job_workbench/
 | 调用与重试 | `CozeWorkflowService` 仅对 4024 / 5000 / 4404 和网络异常退避重试；鉴权失效直接抛错，不浪费等待；`AssistantService` 复用同一客户端并在 SSE 流中识别错误事件 |
 | 一键诊断 | `GET /api/system/coze-diagnose` + 设置页「检测连通性」按钮；命令行运行 `docs/coze-doctor.ps1`（不回显 PAT） |
 | 单测 | 新增 `CozeApiClientTest` 与 `CozeWorkflowServiceTest` 共 6 个纯单测，合计 27 个单测通过，前端构建通过；版本升至 `2.1.0` |
+
+## 十四、v2.2.0 简历解析改走扣子 file_id（七牛测试域名失效兜底）
+
+**现象**：W1 调用返回 `code=0`，但解析出的每个字段都是「未提供具体简历内容，无法提取…」；日志里七牛文件 URL 的 HEAD 检测连续 8 次 `Connection refused`。排查确认七牛测试域名已被回收（DNS 解析到 `127.0.0.1`），上传本身仍成功，但扣子无法通过 URL 拉取 PDF，模型只能按空内容作答。
+
+**改法**：
+
+- `CozeApiClient.uploadFile` 调用 `POST /v1/files/upload`（multipart，字段名 `file`）上传 PDF 拿 `file_id`；W1 开始节点参数改为 `jianli: ["{\"file_id\":\"...\"}"]`，与扣子官方「文件数组」示例一致，不再依赖任何公网域名；
+- 七牛上传保留为「可选留存」：异常只记 WARN 不阻断解析；`waitUntilAccessible` 遇到连接被拒 / 域名解析失败立即放弃（最多 3 次），不再空等 8 秒；
+- 新增 2 个纯单测（multipart 请求体结构、文件名 ASCII 降级），合计 29 个单测通过；版本升至 `2.2.0`。
+
+> 注意：PAT 除 `run` 外还需要勾选 `uploadFile` 权限；`jianli` 若仍传七牛 URL，域名失效时会解析为空。

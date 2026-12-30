@@ -30,7 +30,7 @@ public class SystemService {
     private static final Logger log = LoggerFactory.getLogger(SystemService.class);
 
     /** 项目版本号，随功能迭代手动递增，和 README 的版本记录保持一致 */
-    public static final String VERSION = "2.1.0";
+    public static final String VERSION = "2.2.0";
 
     private static final List<String> TABLES = List.of(
             "jb_resume", "jb_job_match", "jb_interview", "jb_weekly_report", "jb_career_plan",

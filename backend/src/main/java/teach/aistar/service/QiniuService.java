@@ -64,7 +64,7 @@ public class QiniuService {
             String fileUrl = domain + "/" + fileName;
             log.info("文件 {} 上传成功，URL: {}", originalName, fileUrl);
 
-            // 等 CDN 传播完成，避免扣子报 link dead
+            // 等 CDN 传播完成，避免扣子报 link dead（测试域名失效时快速放弃，不再空等）
             waitUntilAccessible(fileUrl);
             return fileUrl;
 
@@ -78,13 +78,13 @@ public class QiniuService {
     }
 
     private void waitUntilAccessible(String fileUrl) {
-        int maxRetries = 8;
+        int maxRetries = 3;
         for (int i = 1; i <= maxRetries; i++) {
             try {
                 HttpURLConnection conn = (HttpURLConnection) new URL(fileUrl).openConnection();
                 conn.setRequestMethod("HEAD");
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
                 int code = conn.getResponseCode();
                 conn.disconnect();
                 if (code == 200) {
@@ -93,6 +93,11 @@ public class QiniuService {
                 }
                 log.warn("文件 URL 返回 {}，第 {}/{} 次检测", code, i, maxRetries);
             } catch (Exception e) {
+                if (unreachable(e)) {
+                    log.warn("文件 URL 无法连接（{}）：七牛测试域名可能已失效，跳过检测；解析改由扣子 file_id 完成",
+                            e.getMessage());
+                    return;
+                }
                 log.warn("文件 URL 检测异常（第{}/{}次）：{}", i, maxRetries, e.getMessage());
             }
             try {
@@ -102,6 +107,18 @@ public class QiniuService {
                 return;
             }
         }
-        log.warn("文件 URL 在 {} 次检测后仍未确认可访问，继续执行", maxRetries);
+        log.warn("文件 URL 在 {} 次检测后仍未确认可访问", maxRetries);
+    }
+
+    /** 连接被拒绝 / 域名解析失败属于链路级不可达，继续重试没有意义 */
+    private static boolean unreachable(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.ConnectException
+                    || t instanceof java.net.UnknownHostException
+                    || t instanceof java.net.NoRouteToHostException) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -7,7 +7,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.UUID;
 
 /**
  * 扣子 OpenAPI REST 直连客户端。
@@ -51,6 +53,65 @@ public class CozeApiClient {
                 .GET()
                 .build();
         return send(request);
+    }
+
+    /**
+     * 上传文件到扣子文件服务（POST /v1/files/upload），返回 file_id。
+     * <p>
+     * 工作流开始节点的 File 类型参数可直接传 {@code {"file_id":"..."}}，不依赖公网可访问 URL，
+     * 因此七牛测试域名失效时依然能走通简历解析。需要 PAT 勾选 uploadFile 权限。
+     */
+    public String uploadFile(byte[] bytes, String fileName) {
+        return uploadFile(bytes, fileName, Duration.ofSeconds(60));
+    }
+
+    public String uploadFile(byte[] bytes, String fileName, Duration timeout) {
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("文件内容为空，无法上传到扣子");
+        }
+        String boundary = "----CozeWorkbench" + UUID.randomUUID().toString().replace("-", "");
+        byte[] body = buildMultipartBody(boundary, safeFileName(fileName), bytes);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(uri("/v1/files/upload"))
+                .timeout(timeout == null ? Duration.ofSeconds(60) : timeout)
+                .header("Authorization", "Bearer " + (token == null ? "" : token))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                .build();
+        JSONObject json = send(request);
+        JSONObject data = json.getJSONObject("data");
+        String id = data == null ? null : data.getString("id");
+        if (id == null || id.isBlank()) {
+            throw new CozeApiException(-1, "扣子文件上传未返回 file_id", null,
+                    "确认 PAT 勾选了 uploadFile 权限，且文件为支持的 PDF 格式");
+        }
+        return id;
+    }
+
+    /** 构造 multipart/form-data 请求体：字段名固定为 file，Content-Type 按 PDF 上传 */
+    static byte[] buildMultipartBody(String boundary, String fileName, byte[] bytes) {
+        byte[] head = ("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                + "Content-Type: application/pdf\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] body = new byte[head.length + bytes.length + tail.length];
+        System.arraycopy(head, 0, body, 0, head.length);
+        System.arraycopy(bytes, 0, body, head.length, bytes.length);
+        System.arraycopy(tail, 0, body, head.length + bytes.length, tail.length);
+        return body;
+    }
+
+    /** 仅接受 ASCII 安全的 .pdf 文件名，中文或特殊字符统一降级为 resume.pdf，避免 multipart 头编码问题 */
+    static String safeFileName(String fileName) {
+        if (fileName == null) {
+            return "resume.pdf";
+        }
+        String name = fileName.trim();
+        boolean asciiSafe = name.chars().allMatch(c -> c > 31 && c < 127 && c != '"' && c != '\\');
+        if (!asciiSafe || !name.toLowerCase().endsWith(".pdf")) {
+            return "resume.pdf";
+        }
+        return name;
     }
 
     private URI uri(String path) {
