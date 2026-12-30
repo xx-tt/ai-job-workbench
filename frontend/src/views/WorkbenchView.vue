@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import SectionShell from '@/components/SectionShell.vue'
 import { scrollToSection } from '@/utils/handoff'
+import { vCount, vReveal } from '@/directives/motion'
 import http from '@/http'
 
 import AiResumeView from '@/views/AiResumeView.vue'
@@ -61,6 +62,14 @@ const ledger = computed(() => {
 
 const go = (id: string) => scrollToSection(id)
 
+/** KPI 面板跟随鼠标的柔和光斑，静止时不可见，不干扰读数 */
+const onPanelMove = (event: PointerEvent) => {
+  const el = event.currentTarget as HTMLElement
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--mx', `${(((event.clientX - rect.left) / rect.width) * 100).toFixed(1)}%`)
+  el.style.setProperty('--my', `${(((event.clientY - rect.top) / rect.height) * 100).toFixed(1)}%`)
+}
+
 const loadOverview = async () => {
   try {
     const res: any = await http.get('/analytics/summary')
@@ -78,7 +87,7 @@ onMounted(loadOverview)
     <!-- 首屏：一句话定位 + 实时 KPI + 工作流链路 -->
     <section id="top" class="hero">
       <div class="hero-row">
-        <div class="hero-copy">
+        <div v-reveal class="hero-copy">
           <div class="hero-kicker">
             <span class="pulse" />
             <span>COZE WORKFLOW PIPELINE</span>
@@ -91,21 +100,21 @@ onMounted(loadOverview)
           </p>
           <div class="hero-cta">
             <button type="button" class="cta cta-primary" @click="go('resume')">
-              上传简历开始<i>→</i>
+              <span class="cta-label">上传简历开始</span><i>→</i>
             </button>
             <button type="button" class="cta" @click="go('match')">直接做岗位匹配</button>
           </div>
         </div>
 
-        <div class="hero-panel">
+        <div v-reveal="110" class="hero-panel" @pointermove="onPanelMove">
           <div class="panel-cap">
             <span>实时数据</span>
             <span class="panel-src">来自本地 MySQL</span>
           </div>
           <div class="kpi-grid">
-            <div v-for="item in kpis" :key="item.label" class="kpi">
+            <div v-for="(item, i) in kpis" :key="item.label" v-reveal="160 + i * 70" class="kpi">
               <div class="kpi-val">
-                {{ item.value }}<small>{{ item.unit }}</small>
+                <span v-count="item.value" /><small>{{ item.unit }}</small>
               </div>
               <div class="kpi-label">{{ item.label }}</div>
               <div class="kpi-foot">{{ item.foot }}</div>
@@ -113,7 +122,7 @@ onMounted(loadOverview)
           </div>
           <div class="ledger">
             <span v-for="item in ledger" :key="item.label" class="ledger-item">
-              {{ item.label }} <b>{{ item.value }}</b>
+              {{ item.label }} <b v-count="item.value" />
             </span>
           </div>
         </div>
@@ -121,7 +130,7 @@ onMounted(loadOverview)
 
       <div class="pipe" aria-label="扣子工作流链路">
         <template v-for="(flow, index) in flows" :key="flow.wf">
-          <button type="button" class="pipe-node" @click="go(flow.to)">
+          <button v-reveal="index * 80" type="button" class="pipe-node" @click="go(flow.to)">
             <span class="pipe-wf">{{ flow.wf }}</span>
             <b>{{ flow.name }}</b>
             <i>{{ flow.desc }}</i>
@@ -276,6 +285,11 @@ onMounted(loadOverview)
   color: var(--brand);
 }
 
+.cta:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
 .cta i {
   font-style: normal;
   transition: transform 0.15s;
@@ -286,15 +300,43 @@ onMounted(loadOverview)
 }
 
 .cta-primary {
+  position: relative;
+  overflow: hidden;
   border-color: transparent;
   background: var(--brand);
   color: #fff;
   box-shadow: 0 6px 16px -6px rgba(22, 93, 255, 0.65);
 }
 
+/* hover 时一道高光扫过主按钮，不做持续闪烁 */
+.cta-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg, transparent 32%, rgba(255, 255, 255, 0.3) 50%, transparent 68%);
+  transform: translateX(-120%);
+  transition: transform 0.6s ease;
+  pointer-events: none;
+}
+
+.cta-primary:hover::after {
+  transform: translateX(120%);
+}
+
 .cta-primary:hover {
   background: var(--brand-dark);
   color: #fff;
+}
+
+.cta-label {
+  position: relative;
+  z-index: 1;
+}
+
+.cta-primary i {
+  position: relative;
+  z-index: 1;
 }
 
 /* 右侧 KPI 面板 */
@@ -308,6 +350,49 @@ onMounted(loadOverview)
     0 1px 2px rgba(29, 33, 41, 0.03),
     0 18px 40px -28px rgba(22, 93, 255, 0.35);
   backdrop-filter: blur(6px);
+  transition: box-shadow 0.3s, border-color 0.3s;
+}
+
+/* 鼠标位置驱动的柔光，hover 才可见 */
+.hero-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(22, 93, 255, 0.1), transparent 72%);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.hero-panel:hover {
+  border-color: rgba(22, 93, 255, 0.24);
+  box-shadow:
+    0 1px 2px rgba(29, 33, 41, 0.03),
+    0 22px 48px -26px rgba(22, 93, 255, 0.45);
+}
+
+.hero-panel:hover::after {
+  opacity: 1;
+}
+
+.hero-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+.hero.is-target .hero-panel {
+  animation: hero-land 1.2s ease-out;
+}
+
+@keyframes hero-land {
+  0%,
+  30% {
+    box-shadow: 0 0 0 4px rgba(22, 93, 255, 0.14), 0 18px 40px -28px rgba(22, 93, 255, 0.35);
+  }
+  100% {
+    box-shadow: 0 1px 2px rgba(29, 33, 41, 0.03), 0 18px 40px -28px rgba(22, 93, 255, 0.35);
+  }
 }
 
 .panel-cap {
@@ -401,6 +486,32 @@ onMounted(loadOverview)
   align-items: stretch;
   gap: 8px;
   margin-top: 44px;
+  padding-bottom: 14px;
+}
+
+/* 链路下方一条缓慢流动的光带，暗示 W1→W5 的数据流向 */
+.pipe::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(22, 93, 255, 0.55), rgba(10, 165, 194, 0.5), transparent);
+  background-size: 38% 100%;
+  background-repeat: no-repeat;
+  animation: pipe-flow 7s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes pipe-flow {
+  from {
+    background-position: -38% 0;
+  }
+  to {
+    background-position: 138% 0;
+  }
 }
 
 .pipe-node {
@@ -423,7 +534,15 @@ onMounted(loadOverview)
 .pipe-node:hover {
   border-color: rgba(22, 93, 255, 0.4);
   box-shadow: 0 10px 24px -18px rgba(22, 93, 255, 0.5);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+}
+
+.pipe-node:active {
+  transform: translateY(0);
+}
+
+.pipe-node:hover .pipe-wf {
+  letter-spacing: 0.14em;
 }
 
 .pipe-wf {
@@ -431,6 +550,7 @@ onMounted(loadOverview)
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--brand);
+  transition: letter-spacing 0.2s;
 }
 
 .pipe-node b {
@@ -462,17 +582,20 @@ onMounted(loadOverview)
 .secs::before {
   content: '';
   position: absolute;
-  left: 19.5px;
+  left: 19px;
   top: 92px;
   bottom: 72px;
-  width: 1px;
+  width: 2px;
+  /* --rail-progress 由滚动进度组件实时写入，竖线随阅读进度被主色填满 */
   background: linear-gradient(
     to bottom,
-    transparent 0,
-    var(--line) 60px,
-    var(--line) calc(100% - 60px),
-    transparent 100%
+    var(--brand) 0,
+    var(--brand) var(--rail-progress, 0%),
+    var(--line) var(--rail-progress, 0%),
+    var(--line) 100%
   );
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 60px, #000 calc(100% - 60px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 60px, #000 calc(100% - 60px), transparent);
   z-index: 0;
 }
 

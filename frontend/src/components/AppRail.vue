@@ -1,10 +1,33 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SECTIONS } from '@/nav'
 import { activeSection, scrollToSection } from '@/utils/handoff'
 import http from '@/http'
 
 const version = ref('')
+const navRef = ref<HTMLElement>()
+const indicatorTop = ref(0)
+const indicatorHeight = ref(0)
+const indicatorReady = ref(false)
+
+/** 高亮底色做成一块会滑动的指示条，切换区块时是"移动"而不是"跳变" */
+const measureIndicator = () => {
+  requestAnimationFrame(() => {
+    const el = navRef.value?.querySelector<HTMLElement>('.rail-item.active')
+    if (!el) return
+    // 布局尚未完成时 offsetHeight 会是 0，保留上一次位置，不要下发一个塌掉的指示条
+    const height = el.offsetHeight
+    if (!height) return
+    indicatorTop.value = el.offsetTop
+    indicatorHeight.value = height
+    indicatorReady.value = true
+  })
+}
+
+watch(activeSection, async () => {
+  await nextTick()
+  measureIndicator()
+})
 
 /** 滚动高亮：找最后一个越过探测线的区块 */
 const updateActive = () => {
@@ -27,6 +50,11 @@ const onScroll = () => {
   })
 }
 
+const onResize = () => {
+  measureIndicator()
+  onScroll()
+}
+
 const jump = (id: string) => {
   activeSection.value = id
   scrollToSection(id)
@@ -45,10 +73,14 @@ let settleTimer: number | undefined
 
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
-  window.addEventListener('resize', onScroll)
+  window.addEventListener('resize', onResize)
   // 区块内容是异步挂载的，等布局稳定后再算一次高亮
   requestAnimationFrame(updateActive)
   settleTimer = window.setTimeout(updateActive, 500)
+  nextTick(() => {
+    measureIndicator()
+    window.setTimeout(measureIndicator, 300)
+  })
   loadVersion()
 })
 
@@ -69,7 +101,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <nav class="rail-nav" aria-label="区块导航">
+    <nav ref="navRef" class="rail-nav" aria-label="区块导航">
+      <span
+        class="rail-indicator"
+        :class="{ ready: indicatorReady }"
+        :style="{ transform: `translateY(${indicatorTop}px)`, height: `${indicatorHeight}px` }"
+        aria-hidden="true"
+      />
       <div class="rail-cap">工作流区块</div>
       <button
         v-for="item in SECTIONS"
@@ -150,10 +188,31 @@ onBeforeUnmount(() => {
 }
 
 .rail-nav {
+  position: relative;
   margin-top: 22px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.rail-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  box-shadow: inset 2px 0 0 var(--brand);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s ease,
+    opacity 0.2s;
+}
+
+.rail-indicator.ready {
+  opacity: 1;
 }
 
 .rail-cap {
@@ -165,6 +224,8 @@ onBeforeUnmount(() => {
 }
 
 .rail-item {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -183,6 +244,10 @@ onBeforeUnmount(() => {
 
 .rail-item:hover {
   background: #f2f3f5;
+}
+
+.rail-item.active:hover {
+  background: transparent;
 }
 
 .rail-num {
@@ -215,7 +280,6 @@ onBeforeUnmount(() => {
 }
 
 .rail-item.active {
-  background: var(--brand-soft);
   color: var(--brand);
   font-weight: 600;
 }

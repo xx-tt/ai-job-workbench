@@ -3,6 +3,7 @@ import AppRail from '@/components/AppRail.vue'
 import AppTopbar from '@/components/AppTopbar.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import AiAssistant from '@/components/AiAssistant.vue'
+import ScrollProgress from '@/components/ScrollProgress.vue'
 </script>
 
 <template>
@@ -16,6 +17,7 @@ import AiAssistant from '@/components/AiAssistant.vue'
       <AppFooter />
     </div>
     <AiAssistant />
+    <ScrollProgress />
   </div>
 </template>
 

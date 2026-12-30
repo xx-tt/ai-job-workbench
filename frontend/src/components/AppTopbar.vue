@@ -29,11 +29,12 @@ const jump = (id: string) => {
     <el-drawer v-model="open" direction="rtl" size="272px" title="工作流区块">
       <div class="toc">
         <button
-          v-for="item in SECTIONS"
+          v-for="(item, index) in SECTIONS"
           :key="item.id"
           type="button"
           class="toc-item"
           :class="{ active: activeSection === item.id }"
+          :style="{ animationDelay: `${index * 26}ms` }"
           @click="jump(item.id)"
         >
           <span class="toc-num">{{ item.num }}</span>
@@ -117,6 +118,10 @@ const jump = (id: string) => {
   box-shadow: 0 -4px 0 currentColor, 0 4px 0 currentColor;
 }
 
+.toc-btn:active {
+  transform: scale(0.97);
+}
+
 .toc {
   display: flex;
   flex-direction: column;
@@ -136,6 +141,22 @@ const jump = (id: string) => {
   font-size: 13.5px;
   text-align: left;
   cursor: pointer;
+  animation: toc-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.toc-item:hover {
+  background: #f2f3f5;
+}
+
+@keyframes toc-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .toc-item.active {

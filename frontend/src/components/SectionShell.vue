@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { SECTIONS, findSection } from '@/nav'
-import { scrollToSection } from '@/utils/handoff'
+import { activeSection, scrollToSection } from '@/utils/handoff'
+import { vReveal } from '@/directives/motion'
 
 const props = defineProps<{ id: string }>()
 
 const meta = computed(() => findSection(props.id))
+const isActive = computed(() => activeSection.value === props.id)
 const next = computed(() => {
   const index = SECTIONS.findIndex((item) => item.id === props.id)
   return index >= 0 ? SECTIONS[index + 1] : undefined
@@ -13,13 +15,13 @@ const next = computed(() => {
 </script>
 
 <template>
-  <section :id="id" class="sec">
+  <section :id="id" class="sec" :class="{ 'is-active': isActive }">
     <div class="sec-rail" aria-hidden="true">
       <span class="sec-num">{{ meta.num }}</span>
     </div>
 
     <div class="sec-main">
-      <header class="sec-head">
+      <header v-reveal class="sec-head">
         <div class="sec-title">
           <div class="sec-eyebrow">
             {{ meta.en }}
@@ -36,7 +38,7 @@ const next = computed(() => {
         </button>
       </header>
 
-      <div class="sec-body">
+      <div v-reveal="90" class="sec-body">
         <slot />
       </div>
     </div>
@@ -72,7 +74,46 @@ const next = computed(() => {
   display: grid;
   place-items: center;
   box-shadow: 0 1px 2px rgba(29, 33, 41, 0.04);
-  transition: border-color 0.2s, color 0.2s;
+  transition: border-color 0.25s, color 0.25s, background 0.25s, box-shadow 0.25s;
+}
+
+/* 当前区块的序号圆点点亮，和侧栏高亮、左侧进度线保持同一状态 */
+.sec.is-active .sec-num {
+  border-color: rgba(22, 93, 255, 0.45);
+  background: var(--brand-soft);
+  color: var(--brand);
+  box-shadow: 0 0 0 4px rgba(22, 93, 255, 0.08);
+}
+
+/* 点击导航后的落点反馈：一圈扩散的光环 + 标题短暂着色 */
+.sec.is-target .sec-num {
+  animation: target-ring 1.3s ease-out;
+}
+
+.sec.is-target .sec-head h2 {
+  animation: target-title 1.3s ease-out;
+}
+
+@keyframes target-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 93, 255, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(22, 93, 255, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 4px rgba(22, 93, 255, 0.08);
+  }
+}
+
+@keyframes target-title {
+  0%,
+  35% {
+    color: var(--brand);
+  }
+  100% {
+    color: var(--ink);
+  }
 }
 
 .sec-main {
