@@ -76,7 +76,7 @@ pii:
   mask-outbound-text: true
   reveal-enabled: true
 
-# 跨域白名单：只允许本地前端开发地址，不再对任意来源开放
+# 跨域白名单：只允许本机开发地址，端口通配（Vite 换端口不再误判），不对任意来源开放
 security:
   cors:
-    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+    allowed-origins: http://localhost:*,http://127.0.0.1:*

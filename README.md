@@ -362,7 +362,7 @@ ai_job_workbench/
 ### 工程侧补齐
 
 - **密钥外置**：`application.yml` 里的 DB 密码、七牛 AK/SK、扣子 PAT 全部改成 `${DB_PASSWORD:}` / `${QINIU_ACCESS_KEY:}` / `${COZE_TOKEN:}` 占位，通过 `spring.config.import: optional:classpath:application-local.yml` 可选加载本地明文；该文件已被 `.gitignore` 忽略，服务器 / CI 用环境变量注入。日志与 SQL 仍走已有的 logback `%mask` 脱敏。
-- **跨域收敛**：`CorsConfig` 从 `allowedOriginPatterns("*") + allowCredentials(true)` 改为精确白名单 `security.cors.allowed-origins`（默认 `http://localhost:5173,http://127.0.0.1:5173`）并关闭 `allowCredentials`；前端走 vite 代理，不受影响。
+- **跨域收敛**：`CorsConfig` 从 `allowedOriginPatterns("*") + allowCredentials(true)` 改为白名单 `security.cors.allowed-origins`（默认 `http://localhost:*,http://127.0.0.1:*`）并关闭 `allowCredentials`；端口用 `*` 通配，因为 vite 代理会透传原始 `Origin`，若 5173 被占用自动切到 5174/5175，精确端口白名单会让代理请求被判 403。
 - **优雅停机**：`server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase: 20s`，工作流在途时不会立刻被切断；健康检查仍用已有的 `/api/health`。
 - **数字口径校准**：README 顶部版本号、进度表与 v2.0.0 历史章节里的「21 个单测」统一标注为当时的状态并补充当前值（11 个测试类 / 39 个用例）。
 
