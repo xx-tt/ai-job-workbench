@@ -40,19 +40,19 @@ class PiiMaskerTest {
     void shouldMaskCopyWithoutMutatingOriginal() {
         Resume raw = new Resume();
         raw.setId(7);
-        raw.setXingming("夏天祥");
+        raw.setXingming("张小明");
         raw.setLianxi(PHONE);
         raw.setYouxiang(EMAIL);
         raw.setJingli("曾负责 " + PHONE + " 相关的通知模块");
 
         Resume copy = PiiMasker.mask(raw, true);
-        assertEquals("夏**", copy.getXingming());
+        assertEquals("张**", copy.getXingming());
         assertEquals("138****5678", copy.getLianxi());
         assertFalse(copy.getJingli().contains(PHONE));
         assertEquals(Integer.valueOf(7), copy.getId());
         // 落库/送模型用的原对象保持完整
         assertEquals(PHONE, raw.getLianxi());
-        assertEquals("夏天祥", raw.getXingming());
+        assertEquals("张小明", raw.getXingming());
         assertEquals(1, PiiMasker.maskList(List.of(raw), false).size());
         assertFalse(PiiMasker.maskList(List.of(raw), false).get(0).getLianxi().contains(PHONE));
     }

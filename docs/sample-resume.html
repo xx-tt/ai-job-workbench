@@ -11,21 +11,21 @@
 </head>
 <body>
   <h1>示例候选人（个人信息已脱敏）</h1>
-  <p class="meta">男 · 21 岁 · 人工智能专业 · 2027 届本科 · 电话：[留空] · 邮箱：[留空]</p>
+  <p class="meta">人工智能专业 · 本科 · 电话：[留空] · 邮箱：[留空]</p>
 
   <h2>教育背景</h2>
-  <p>信息工程学院 人工智能专业 本科（2023.09 - 2027.06）<br>
+  <p>示例大学 人工智能专业 本科<br>
   主修课程：Java 程序设计、数据结构、数据库原理、机器学习、深度学习</p>
 
   <h2>专业技能</h2>
   <p>Java 基础与集合框架、Spring Boot、MyBatis、MySQL 建表与 SQL 查询、RESTful 接口开发、Vue3 + Element Plus、
-  七牛云对象存储、扣子（Coze）AI 工作流接入、Python 基础</p>
+  扣子（Coze）文件服务与 AI 工作流接入、Python 基础</p>
 
   <h2>项目经历</h2>
-  <p><strong>AI 简历解析与岗位匹配系统（课程项目，2026.09 - 2026.11）</strong></p>
+  <p><strong>AI 简历解析与岗位匹配系统（2026.09 - 2026.11）</strong></p>
   <ul>
     <li>使用 Spring Boot + MyBatis + MySQL 搭建后端，提供简历上传、岗位匹配、模拟面试三类 RESTful 接口</li>
-    <li>接入七牛云对象存储保存 PDF 简历，因测试域名 CDN 同步延迟导致链接短暂不可访问，加入 HEAD 轮询重试（最多 8 次、间隔 1 秒）后稳定</li>
+    <li>PDF 经扣子文件服务（/v1/files/upload）直传换取 file_id 后送工作流解析；解析结果先预览确认再入库，避免模型误抽污染数据</li>
     <li>接入扣子 AI 工作流完成简历结构化解析与岗位匹配打分，用 fastjson2 对返回的转义 JSON 做二次解析</li>
     <li>前端使用 Vue3 + Element Plus + Vite，通过代理转发 /api 请求并统一处理错误码</li>
   </ul>

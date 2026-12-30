@@ -52,7 +52,7 @@ onMounted(loadMeta)
         <strong>最后刷新</strong> {{ lastRefresh || '—' }}
       </span>
       <span class="foot-sep">·</span>
-      <span class="foot-item muted">AI 智能求职工作台 · 课程项目</span>
+      <span class="foot-item muted">AI 智能求职工作台</span>
       <a class="foot-link" href="#settings" @click.prevent="scrollToSection('settings')">系统自检</a>
     </div>
   </footer>

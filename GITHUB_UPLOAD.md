@@ -26,13 +26,11 @@
 | **明文密码清除** | `README.md`、`sql/01-schema.sql` 的建表命令改为交互式 `-p` |
 | **个人信息清除** | `docs/sample-resume.html` 的姓名/电话/邮箱替换为「示例候选人 / 留空」 |
 | **删除高风险文件** | `backend/run.log`、`backend/run.err.log`（含简历正文与联系方式）、`docs/sample-resume.pdf`（真实简历 PDF）、`sql/ai_job_workbench.lnk`（含本机路径） |
-| **删除含手机号的截图** | `docs/screenshots/1-ai-resume.png`、`5-ai-assistant.png`、`links_fixed.png` |
+| **删除截图** | `docs/screenshots/` 全部旧版多页截图（含手机号 / 示例姓名 / 旧界面标注），避免与当前单页工作台界面不符 |
 | **排除依赖与构建产物** | 未复制 `frontend/node_modules`（221 MB）、`frontend/dist`、`backend/target`、`frontend/.vscode` |
 | **加强忽略规则** | `.gitignore` 新增 `.env`、`.env.*`、`docs/sample-resume.pdf` |
 
-保留的 5 张截图（`2-ai-match.png`、`3-ai-interview.png`、`4-ai-dashboard.png`、`5-ai-career.png`、`links_realtime.png`）经逐张核对**不含手机号和邮箱**，但含示例姓名「吉尧天 / 石瑶瑶」及简历摘要；如希望完全匿名，可直接删除 `docs/screenshots/` 并在 README 中移除预览图。
-
-> `application.yml` 与 `README.md` 中的扣子工作流 ID / bot_id / space_id 是**作者本人空间的公开 ID，不是密钥**，为保留项目真实记录而保留。别人克隆后需要替换为自己扣子空间的工作流 ID，否则调用会报 `code=4000`。
+> `application.yml` 与 `README.md` 中的扣子工作流 ID / bot_id / space_id 是**资源标识，不是密钥**，为保留配置可复现性而保留。克隆后需替换为自己扣子空间下的工作流 ID，否则调用会报 `code=4000`。
 
 ---
 
@@ -83,7 +81,7 @@ start-all.bat
 在本目录打开 **Git Bash** 或 **PowerShell**，执行：
 
 ```bash
-cd /d C:/Users/Administrator/Desktop/ai_job_workbench_github   # Git Bash 用 cd "/c/Users/Administrator/Desktop/ai_job_workbench_github"
+cd ai_job_workbench_github   # 进入本副本目录（路径按本机实际位置调整）
 git init
 git add .
 ```
@@ -104,11 +102,11 @@ git remote add origin https://github.com/你的用户名/ai-job-workbench.git
 git push -u origin main
 ```
 
-刷新 GitHub 仓库页面即可看到 README 顶部的 5 张页面预览图。
+刷新 GitHub 仓库页面即可看到 README 里的项目说明与启动步骤。
 
 ### 可选加分项
 - 在仓库页点 **Add file → Create new file** 添加 `LICENSE`（如 MIT），作品集更规范；
-- 把 GitHub 仓库链接、在线演示截图链接补进简历「项目经历」；
+- 需要展示界面时，用本地运行后的实拍截图补进 README「界面与截图」一节（注意先用脱敏演示数据）；
 - 若后续本地改了密钥相关文件，提交前重复执行上面的「推送前自检」。
 
 ---
@@ -128,10 +126,10 @@ ai_job_workbench_github/
 ├─ GITHUB_UPLOAD.md     ← 本文件
 ├─ .env.example         ← 环境变量模板（值留空）
 ├─ .gitignore           ← 已强化敏感文件忽略
-├─ README.md            ← 含页面预览图与脱敏后的启动说明
+├─ README.md            ← 项目说明与脱敏后的启动步骤
 ├─ start-all.bat / start-backend.bat / start-frontend.bat
 ├─ backend/             ← 源码 + pom.xml + application.yml（密钥留空）
 ├─ frontend/            ← 源码与配置（不含 node_modules / dist）
-├─ docs/                ← 5 份搭建文档 + 5 张脱敏截图 + 联调脚本 + 示例简历 HTML
+├─ docs/                ← 搭建文档 + 联调脚本 + 示例简历 HTML（不含截图）
 └─ sql/                 ← 01-schema.sql、02-seed-job-link.sql
 ```

@@ -17,7 +17,7 @@ foreach ($q in $qs) {
     $i++
     $text = if ($q.q) { $q.q } else { [string]$q }
     if ($q.q -match "Redis|订单") {
-        $ans = "这段经历我简历里没有，我如实说：我没做过订单系统和 Redis 相关开发。我做过的是 Spring Boot + MyBatis 的简历解析项目，用七牛做文件存储、扣子工作流做 AI 解析，遇到 CDN 同步延迟用 HEAD 轮询重试解决。Redis 我目前只了解缓存基本用法，还没在项目里落地。"
+        $ans = "这段经历我简历里没有，我如实说：我没做过订单系统和 Redis 相关开发。我做过的是 Spring Boot + MyBatis 的简历解析项目，用扣子文件服务直传换 file_id，再由工作流做 AI 解析，解析结果先预览确认再入库。Redis 我目前只了解缓存基本用法，还没在项目里落地。"
     }
     elseif ($q.q -match "Spring|事务") {
         $ans = "@Transactional 适合多表写操作要么全成功要么全失败的场景。注意：默认只对 RuntimeException 回滚，需要配 rollbackFor；同类内部方法调用不走代理会失效；事务里避免长耗时和远程调用。我在项目里用它保证简历入库和匹配记录一致性。"
