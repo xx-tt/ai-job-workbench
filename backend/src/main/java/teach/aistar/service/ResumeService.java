@@ -1,5 +1,6 @@
 package teach.aistar.service;
 
+import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import org.slf4j.Logger;
@@ -7,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import teach.aistar.config.CozeProperties;
+import teach.aistar.config.PiiProperties;
 import teach.aistar.mapper.ApplicationMapper;
 import teach.aistar.mapper.CareerPlanMapper;
 import teach.aistar.mapper.InterviewMapper;
@@ -15,6 +17,7 @@ import teach.aistar.mapper.ResumeMapper;
 import teach.aistar.model.Resume;
 import teach.aistar.model.WorkflowRunResult;
 import teach.aistar.util.CozeApiClient;
+import teach.aistar.util.PiiMasker;
 import teach.aistar.util.WorkflowJsonUtils;
 
 import java.io.IOException;
@@ -37,6 +40,7 @@ public class ResumeService {
 
     private final CozeWorkflowService workflowService;
     private final CozeProperties properties;
+    private final PiiProperties piiProperties;
     private final CozeApiClient cozeApiClient;
     private final QiniuService qiniuService;
     private final ResumeMapper resumeMapper;
@@ -46,11 +50,12 @@ public class ResumeService {
     private final ApplicationMapper applicationMapper;
 
     public ResumeService(CozeWorkflowService workflowService, CozeProperties properties,
-                         CozeApiClient cozeApiClient, QiniuService qiniuService, ResumeMapper resumeMapper,
-                         JobMatchMapper jobMatchMapper, InterviewMapper interviewMapper,
+                         PiiProperties piiProperties, CozeApiClient cozeApiClient, QiniuService qiniuService,
+                         ResumeMapper resumeMapper, JobMatchMapper jobMatchMapper, InterviewMapper interviewMapper,
                          CareerPlanMapper careerPlanMapper, ApplicationMapper applicationMapper) {
         this.workflowService = workflowService;
         this.properties = properties;
+        this.piiProperties = piiProperties;
         this.cozeApiClient = cozeApiClient;
         this.qiniuService = qiniuService;
         this.resumeMapper = resumeMapper;
@@ -154,8 +159,10 @@ public class ResumeService {
         data.put("savedCount", saved.size());
         data.put("parsed", parsed);
         data.put("resumes", preview ? parsed : saved);
-        data.put("raw", result.getData());
-        data.put("rawData", result.getRawData());
+        // 工作流原始返回同样含手机号，调试区只给脱敏后的结构，避免绕过展示层拿到明文
+        Object raw = result.getData();
+        data.put("raw", raw == null ? null : JSON.parse(PiiMasker.text(JSON.toJSONString(raw))));
+        data.put("rawData", PiiMasker.text(result.getRawData()));
         data.put("debugUrl", result.getDebugUrl());
         data.put("cost", result.getCost());
         if (parsed.isEmpty()) {
@@ -185,7 +192,7 @@ public class ResumeService {
             }
         }
         log.info("确认入库 {} 份简历", saved.size());
-        return saved;
+        return maskOut(saved);
     }
 
     /** 在线编辑简历结构化字段 */
@@ -197,26 +204,65 @@ public class ResumeService {
         if (payload.getXingming() == null || payload.getXingming().trim().isEmpty()) {
             throw new IllegalArgumentException("姓名不能为空");
         }
-        exist.setXingming(payload.getXingming().trim());
-        exist.setLianxi(nullToEmpty(payload.getLianxi()));
-        exist.setYouxiang(nullToEmpty(payload.getYouxiang()));
+        // 列表默认返回掩码值；若编辑弹窗未按需揭示就直接保存，掩码不能覆盖库里的原文
+        exist.setXingming(keepIfMasked(payload.getXingming(), exist.getXingming()).trim());
+        exist.setLianxi(keepIfMasked(nullToEmpty(payload.getLianxi()), exist.getLianxi()));
+        exist.setYouxiang(keepIfMasked(nullToEmpty(payload.getYouxiang()), exist.getYouxiang()));
         exist.setBeijing(nullToEmpty(payload.getBeijing()));
         exist.setJingli(nullToEmpty(payload.getJingli()));
         exist.setYoushi(nullToEmpty(payload.getYoushi()));
         resumeMapper.update(exist);
         log.info("简历 id={} 已在线编辑", id);
-        return resumeMapper.findById(id);
+        return maskOutOne(resumeMapper.findById(id));
     }
 
     private String nullToEmpty(String value) {
         return value == null ? "" : value;
     }
 
-
-    public List<Resume> list() {
-        return resumeMapper.findAll();
+    /** 传入值是掩码态时沿用库中原值，防止「展示脱敏 → 编辑保存 → 掩码回写」把真实信息洗掉 */
+    private String keepIfMasked(String incoming, String original) {
+        return PiiMasker.isMasked(incoming) ? original : incoming;
     }
 
+    /** 对外读取统一走脱敏副本；关闭开关时原样返回（便于本地调试） */
+    private List<Resume> maskOut(List<Resume> list) {
+        if (piiProperties == null || !piiProperties.isEnabled()) {
+            return list;
+        }
+        return PiiMasker.maskList(list, piiProperties.isMaskName());
+    }
+
+    private Resume maskOutOne(Resume resume) {
+        if (resume == null || piiProperties == null || !piiProperties.isEnabled()) {
+            return resume;
+        }
+        return PiiMasker.mask(resume, piiProperties.isMaskName());
+    }
+
+    /** 读取接口用的单份脱敏副本 */
+    public Resume getMaskedById(Integer id) {
+        return maskOutOne(getById(id));
+    }
+
+    /**
+     * 按需揭示原文：编辑、核对等确需明文的场景才调用，并留下审计日志。
+     * 这是「展示脱敏」之外唯一拿到原文的入口，便于后续接登录鉴权时收敛权限。
+     */
+    public Resume reveal(Integer id) {
+        if (piiProperties != null && !piiProperties.isRevealEnabled()) {
+            throw new IllegalStateException("管理员已关闭敏感信息查看，请联系维护者");
+        }
+        Resume resume = getById(id);
+        log.info("敏感信息按需揭示：简历 id={}（仅本地审计日志，不记录字段内容）", id);
+        return resume;
+    }
+
+    public List<Resume> list() {
+        return maskOut(resumeMapper.findAll());
+    }
+
+    /** 内部业务使用：岗位匹配 / 模拟面试 / 岗位推荐要用完整原文拼 resume_text */
     public Resume getById(Integer id) {
         Resume resume = resumeMapper.findById(id);
         if (resume == null) {

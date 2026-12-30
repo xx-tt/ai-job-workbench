@@ -59,7 +59,16 @@ public class ResumeController {
 
     @GetMapping("{id}")
     public Result<Resume> detail(@PathVariable Integer id) {
-        return Result.ok(resumeService.getById(id));
+        return Result.ok(resumeService.getMaskedById(id));
+    }
+
+    /**
+     * 按需揭示：编辑/核对确需手机号、邮箱原文时调用，后端留一条审计日志。
+     * 列表、详情、入库回执一律返回脱敏副本，所以正常浏览不会碰到明文。
+     */
+    @GetMapping("{id}/reveal")
+    public Result<Resume> reveal(@PathVariable Integer id) {
+        return Result.ok("已按需显示完整信息（本次查看已记录审计）", resumeService.reveal(id));
     }
 
     /** 删除简历 */

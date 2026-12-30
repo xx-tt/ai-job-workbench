@@ -1,6 +1,6 @@
 # AI 智能求职工作台
 
-> 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流｜**v2.0.0**（新增 Prompt 评测台、LLM 调用监控、SSE 流式助手与 CI）
+> 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流｜**v2.4.2**（单页长滚动工作台 + PII 屏蔽 + 真探活自检 + CI）
 
 前端是**单页长滚动工作台**：11 个区块在 `/` 一页内自上而下排开，左侧固定导航按锚点定位（`/#resume`、`/#match` …），旧路径（`/ai-resume` 等）自动重定向到对应锚点。5 条扣子工作流仍是能力底座：
 
@@ -148,7 +148,7 @@ ai_job_workbench/
 | 6 四个 AI 页面 | ✅ `npm run build` 通过 |
 | 7 联调 | ✅ 四条链路真跑通（W1 解析→W2 打分→W3 出题/评分→W4 周报），四个页面接口经 5173 代理可取数 |
 | 8 交付 | ✅ README + 启动脚本 + 四页截图（`docs/screenshots/`）+ 联调脚本（`docs/smoke-*.ps1`） |
-| 9 v2.0 工程增强 | ✅ Prompt 评测台 + LLM 调用监控 + SSE 流式助手 + 日志脱敏 + 21 个单测 + GitHub Actions CI |
+| 9 v2.0 工程增强 | ✅ Prompt 评测台 + LLM 调用监控 + SSE 流式助手 + 日志脱敏 + 39 个单测 + GitHub Actions CI |
 
 ### 联调实测记录（2026-11-18）
 
@@ -276,7 +276,7 @@ ai_job_workbench/
 | AI 调用监控 `/llm-monitor` | `jb_llm_call_log` + `LlmCallAuditService` 双写（100 条内存环形缓冲 + 落库） | 按场景统计调用量、成功率、平均耗时、4024/5000 退避重试与错误码分布；审计故障不影响主业务 |
 | SSE 流式助手 | `POST /api/assistant/stream` + 前端悬浮窗流式/轮询开关 | 逐块 `delta` 推送降低首字延迟，`done` 回传 `conversationId` 保持多轮会话 |
 | 日志与缓存治理 | `logback-spring.xml` UTF-8 滚动 + `LogMaskConverter` 脱敏 + MyBatis 改 `Slf4jImpl` + `TtlCacheService` 30s 缓存 | 手机号/邮箱/PAT 落盘前掩码，不再把简历正文刷进控制台，设置页 12 张表统计命中缓存 |
-| 测试与 CI | 21 个纯单测（`mvn test -Dtest='!MapperSmokeTest'`）+ `.github/workflows/ci.yml` | push/PR 自动跑后端单测与前端 `vue-tsc + vite build`；自检项由 5 项扩到 6 项，版本升至 `2.0.0` |
+| 测试与 CI | 21 个纯单测（v2.0.0 当时，现已扩充到 11 个测试类 / 39 个用例；`mvn test -Dtest='!MapperSmokeTest'`）+ `.github/workflows/ci.yml` | push/PR 自动跑后端单测与前端 `vue-tsc + vite build`；自检项由 5 项扩到 6 项，版本升至 `2.0.0` |
 
 ## 十三、v2.1.0 扣子新版接口兼容与诊断
 
@@ -341,3 +341,31 @@ ai_job_workbench/
 - **无障碍**：`global.css` 统一响应 `prefers-reduced-motion`，关闭全部动画/过渡/平滑滚动；JS 侧 `prefersReducedMotion()` 同步跳过进场、数字递增与落点动画。
 
 **验证**：`vue-tsc` + `npm run build` 通过；无头 Edge 在 1440 / 390 两种宽度下核对首屏与滚动中部。由于无头浏览器的虚拟时间不推进 CSS 过渡，终态改用 `--force-prefers-reduced-motion` 截图核对：内容完整、顶部进度条与当前区块一致、侧栏指示条/序号圆点/回到顶部按钮同步，左侧动线为淡灰不抢眼。
+
+## 十八、v2.4.2 敏感信息屏蔽与轻量工程优化
+
+**背景**：按 HR / 技术面视角审视后，最现实的两类问题一是「简历里存着真实手机号，但所有读取接口与页面都返回明文」，二是「密钥明文、CORS 全开、无优雅停机」。这一版只做风险低、改动面小的补齐，不引入登录体系或中间件。
+
+### PII 屏蔽：四条出口统一掩码
+
+新增 `util/PiiMasker.java`（手机号 `138****5678`、邮箱 `xi***@test.com`、身份证 `前6 + ******** + 后4`，与 `SensitiveLogMasker` 复用同一套规则，避免日志与展示面两套口径），配合 `config/PiiProperties.java` 开关：
+
+| 出口 | 处理 |
+|---|---|
+| 接口返回 | `/resume/list`、`/resume/{id}`、`/resume/save`、`PUT /resume/{id}` 由 `ResumeService.maskOut*` 返回脱敏副本，落库与内部业务仍用原文 |
+| 页面展示 | 简历库表格、复制纯文本、打印导出 PDF 用 `utils/pii.ts` 再做一次幂等兜底；匹配页与推荐页的简历摘要因读取同一接口自动受益 |
+| 调试信息 | 上传接口的 `raw` / `rawData`（工作流原始返回含手机号）在后端脱敏后再回传，避免绕过展示层拿明文 |
+| 外发大模型 | `CozeWorkflowService.buildRunBody` 是 5 条工作流唯一的对外出口，按 `pii.mask-outbound-text` 递归掩码入参里的 String / List / Map；联系方式对匹配判断无帮助，不影响评分 |
+
+**按需揭示**：`GET /resume/{id}/reveal` 是唯一拿到原文的读取入口，供编辑、核对使用，后端写一条「敏感信息按需揭示：简历 id=…」审计日志（不记字段内容），前端在列表头提供「查看完整信息 / 隐藏敏感信息」切换并提示已记录审计。**防回写**：`ResumeService.update` 用 `PiiMasker.isMasked()` 判断，若提交的是掩码态字段则沿用库中原值，避免「展示脱敏 → 编辑保存 → 138\*\*\*\*5678 写回库」把真实信息洗掉。上传解析的预览结果仍返回原文，因为那是本人刚上传文件的录入态与人工复核闸门，确认入库后的所有读取才脱敏。
+
+### 工程侧补齐
+
+- **密钥外置**：`application.yml` 里的 DB 密码、七牛 AK/SK、扣子 PAT 全部改成 `${DB_PASSWORD:}` / `${QINIU_ACCESS_KEY:}` / `${COZE_TOKEN:}` 占位，通过 `spring.config.import: optional:classpath:application-local.yml` 可选加载本地明文；该文件已被 `.gitignore` 忽略，服务器 / CI 用环境变量注入。日志与 SQL 仍走已有的 logback `%mask` 脱敏。
+- **跨域收敛**：`CorsConfig` 从 `allowedOriginPatterns("*") + allowCredentials(true)` 改为精确白名单 `security.cors.allowed-origins`（默认 `http://localhost:5173,http://127.0.0.1:5173`）并关闭 `allowCredentials`；前端走 vite 代理，不受影响。
+- **优雅停机**：`server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase: 20s`，工作流在途时不会立刻被切断；健康检查仍用已有的 `/api/health`。
+- **数字口径校准**：README 顶部版本号、进度表与 v2.0.0 历史章节里的「21 个单测」统一标注为当时的状态并补充当前值（11 个测试类 / 39 个用例）。
+
+**验证**：新增 `PiiMaskerTest`（4 例）与 `CozeWorkflowServiceTest.maskOutboundPiiWhenEnabled`；`mvn test`、`vue-tsc + vite build` 通过；实测 `/resume/list` 返回掩码、`/reveal` 返回原文、掩码值提交不会覆盖库中原值、CORS 非白名单来源被拒。
+
+**仍未做（诚实划界）**：登录鉴权与 `owner_id` 数据归属、水平越权校验、压测/P95 与 SLO、Docker / CI-CD 部署、Swagger。这些属于「从个人项目到生产系统」的整套约束，不在本版范围内；`reveal` 接口已收敛成唯一明文入口，后续接入鉴权时只需在这一个点上加权限校验。

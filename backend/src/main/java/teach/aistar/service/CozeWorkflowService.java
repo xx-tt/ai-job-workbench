@@ -4,13 +4,19 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import teach.aistar.config.CozeProperties;
+import teach.aistar.config.PiiProperties;
 import teach.aistar.model.WorkflowRunResult;
 import teach.aistar.util.CozeApiClient;
 import teach.aistar.util.CozeApiClient.CozeApiException;
+import teach.aistar.util.PiiMasker;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,6 +42,10 @@ public class CozeWorkflowService {
     private final LlmCallAuditService auditService;
     private final CozeProperties properties;
 
+    /** 可选注入：单测直接 new 时保持默认值（安全优先，外发文本默认脱敏） */
+    @Autowired(required = false)
+    private PiiProperties piiProperties;
+
     public CozeWorkflowService(CozeApiClient client, LlmCallAuditService auditService, CozeProperties properties) {
         this.client = client;
         this.auditService = auditService;
@@ -54,10 +64,11 @@ public class CozeWorkflowService {
         }
 
         Map<String, Object> params = parameters == null ? Map.of() : parameters;
-        JSONObject body = buildRunBody(workflowId, params, properties);
+        boolean maskPii = piiProperties == null || piiProperties.isMaskOutboundText();
+        JSONObject body = buildRunBody(workflowId, params, properties, maskPii);
         int inputChars = safeJsonLength(params);
-        log.info("调用工作流 id={} 参数keys={} appId={}", workflowId, params.keySet(),
-                properties == null ? "" : properties.getAppId());
+        log.info("调用工作流 id={} 参数keys={} appId={} 入参PII脱敏={}", workflowId, params.keySet(),
+                properties == null ? "" : properties.getAppId(), maskPii);
 
         long start = System.currentTimeMillis();
         int[] retries = new int[1];
@@ -97,9 +108,20 @@ public class CozeWorkflowService {
      * 新版应用内工作流填入 app_id 后自动带上，资源库工作流可指定 workflow_version。
      */
     public static JSONObject buildRunBody(String workflowId, Map<String, Object> params, CozeProperties p) {
+        return buildRunBody(workflowId, params, p, false);
+    }
+
+    /**
+     * 完整版构造：maskPii=true 时，在「唯一的对外出口」把入参文本里的手机号/邮箱/身份证掩码。
+     * 岗位匹配、模拟面试、岗位推荐都传 resume_text，联系方式对模型判断并无帮助，脱敏不影响匹配质量，
+     * 但能避免 PII 随 Prompt 发到第三方平台并落进调用审计。
+     */
+    public static JSONObject buildRunBody(String workflowId, Map<String, Object> params,
+                                          CozeProperties p, boolean maskPii) {
         JSONObject body = new JSONObject();
         body.put("workflow_id", workflowId);
-        body.put("parameters", params == null ? new JSONObject() : new JSONObject(params));
+        Map<String, Object> outbound = maskPii ? maskParams(params) : params;
+        body.put("parameters", outbound == null ? new JSONObject() : new JSONObject(outbound));
         if (p != null) {
             putIfPresent(body, "app_id", p.getAppId());
             putIfPresent(body, "workflow_version", p.getWorkflowVersion());
@@ -109,6 +131,33 @@ public class CozeWorkflowService {
             }
         }
         return body;
+    }
+
+    /** 递归处理开始节点入参：String / List / Map 里的文本都过一遍掩码 */
+    private static Map<String, Object> maskParams(Map<String, Object> params) {
+        if (params == null) {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        params.forEach((key, value) -> out.put(key, maskValue(value)));
+        return out;
+    }
+
+    private static Object maskValue(Object value) {
+        if (value instanceof String s) {
+            return PiiMasker.text(s);
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            list.forEach(item -> out.add(maskValue(item)));
+            return out;
+        }
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            map.forEach((key, item) -> out.put(String.valueOf(key), maskValue(item)));
+            return out;
+        }
+        return value;
     }
 
     private static void putIfPresent(JSONObject body, String key, String value) {

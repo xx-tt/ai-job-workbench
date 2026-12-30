@@ -1,9 +1,17 @@
 server:
   port: 8081
+  # 优雅停机：收到终止信号后先停止接新请求，等待在途的工作流调用收尾
+  shutdown: graceful
 
 spring:
   application:
     name: ai-job-workbench
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  # 本地密钥放在 application-local.yml（已被 .gitignore 忽略），不存在时自动跳过，
+  # 生产/CI 用环境变量注入，配置文件里不再出现明文 PAT、AK/SK 与数据库密码
+  config:
+    import: optional:classpath:application-local.yml
   servlet:
     multipart:
       max-file-size: 500MB
@@ -13,21 +21,20 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/suqian2026?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: root
-    password: ${DB_PASSWORD:}  # 留空：填自己的值，或设环境变量 DB_PASSWORD
+    password: ${DB_PASSWORD:}
 
 # MyBatis 配置
 mybatis:
   type-aliases-package: teach.aistar.model
   configuration:
     map-underscore-to-camel-case: true
-    # 改走 SLF4J：配合 logback-spring.xml 统一 UTF-8、滚动归档与敏感信息脱敏，
-    # 不再把全量 SQL 与简历正文直接刷到控制台
+    # 改走 SLF4J：配合 logback-spring.xml 统一 UTF-8、滚动归档与敏感信息脱敏
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 # 七牛云（PDF 简历公网 URL，供扣子 LLM 节点读取）
 qiniu:
-  access-key: ${QINIU_ACCESS_KEY:}  # 留空：填自己的值，或设环境变量 QINIU_ACCESS_KEY
-  secret-key: ${QINIU_SECRET_KEY:}  # 留空：填自己的值，或设环境变量 QINIU_SECRET_KEY
+  access-key: ${QINIU_ACCESS_KEY:}
+  secret-key: ${QINIU_SECRET_KEY:}
   bucket: xtx2026
   # 测试域名只支持 http，代码里是 domain + "/" + fileName
   domain: http://tomzbiyry.hn-bkt.clouddn.com
@@ -36,13 +43,13 @@ qiniu:
 coze:
   api:
     base-url: https://api.coze.cn
-    token: ${COZE_TOKEN:}  # 留空：填自己的值，或设环境变量 COZE_TOKEN（需开通 run 权限并绑定工作流所在空间）
+    token: ${COZE_TOKEN:}  # PAT：勾选 run 权限并绑定工作流所在空间；本地值见 application-local.yml
     # 新版扣子编程 / TRAE 轻量版：应用内工作流需填 app_id；空间资源库工作流留空即可
-    app-id: ${COZE_APP_ID:}
+    app-id:
     # 资源库工作流可指定版本，如 v0.0.5；留空表示最新版本
-    workflow-version: ${COZE_WORKFLOW_VERSION:}
+    workflow-version:
     # 渠道 ID，留空默认 1024（API 渠道）
-    connector-id: ${COZE_CONNECTOR_ID:}
+    connector-id:
     # 异步执行仅付费版支持，默认关闭
     async-mode: false
     # W1 简历解析：入参 jianli(Array<File>)，出参 output_list
@@ -58,3 +65,18 @@ coze:
     # 站内 AI 助手：扣子智能体发布为 API 渠道后的 bot_id（19 位）；未填时悬浮窗自动隐藏
     bot-id: 7709445999970254875
     user-id: u_job_workbench
+
+# 个人信息（PII）屏蔽：接口返回 / 页面展示 / 导出 / 外发大模型四条出口统一掩码
+# 需要原文时调用 /resume/{id}/reveal 按需揭示，后端会留一条审计日志
+pii:
+  enabled: true
+  # 姓名默认不遮，保证简历库列表还能区分不同人；置 true 后显示为「夏**」
+  mask-name: false
+  # 发往扣子的 resume_text 等入参在唯一出口处脱敏，联系方式对匹配判断无帮助
+  mask-outbound-text: true
+  reveal-enabled: true
+
+# 跨域白名单：只允许本地前端开发地址，不再对任意来源开放
+security:
+  cors:
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173

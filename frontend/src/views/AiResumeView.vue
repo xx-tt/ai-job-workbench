@@ -61,7 +61,7 @@
         type="info"
         :closable="false"
         show-icon
-        title="先核对 AI 解析出的字段，直接改错别字或补全内容，确认无误再点「确认入库」。"
+        title="人工复核闸门：先核对 AI 解析出的字段，直接改错别字或补全内容，确认无误再点「确认入库」。入库后手机号/邮箱默认掩码展示，确需原文可在简历库点「查看完整信息」。"
       />
 
       <div class="preview-list">
@@ -138,7 +138,14 @@
       <template #header>
         <div class="card-head">
           <span>简历库</span>
-          <span class="soft-tip">共 {{ library.length }} 份 · 刷新后可复用于岗位匹配与模拟面试</span>
+          <div class="head-actions">
+            <span class="soft-tip">
+              {{ piiRevealed ? '当前为明文态（已记录审计）' : '共 ' + library.length + ' 份 · 敏感字段默认掩码' }}
+            </span>
+            <el-button link type="primary" :loading="piiLoading" @click="togglePii">
+              {{ piiRevealed ? '隐藏敏感信息' : '查看完整信息' }}
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -153,8 +160,16 @@
       <el-table v-else :data="library" border stripe size="small">
         <el-table-column type="index" label="序号" width="64" align="center" />
         <el-table-column prop="xingming" label="姓名" width="76" />
-        <el-table-column prop="lianxi" label="联系方式" width="116" />
-        <el-table-column prop="youxiang" label="邮箱" width="140" show-overflow-tooltip />
+        <el-table-column label="联系方式" width="120">
+          <template #default="{ row }">
+            <span :class="{ 'pii-plain': piiRevealed }">{{ displayField(row.lianxi) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="邮箱" width="160" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span :class="{ 'pii-plain': piiRevealed }">{{ displayField(row.youxiang) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="beijing" label="教育背景" min-width="120" show-overflow-tooltip />
         <el-table-column prop="jingli" label="工作经历" min-width="120" show-overflow-tooltip />
         <el-table-column label="完整度" width="112" align="center">
@@ -242,6 +257,7 @@ import { ElMessage, ElMessageBox, type UploadFile, type UploadUserFile } from 'e
 import http from '@/http'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
+import { maskText } from '@/utils/pii'
 
 /** 技能词表：从简历文本里直接匹配，用于结构化展示 */
 const SKILL_WORDS = [
@@ -276,6 +292,33 @@ const library = ref<Resume[]>([])
 const message = ref('')
 const messageType = ref<'success' | 'error' | 'warning' | 'info'>('info')
 const rawJson = ref('')
+
+/** 按需揭示：列表默认展示后端返回的掩码值，点击后走 reveal 接口取原文（后端留审计日志） */
+const piiRevealed = ref(false)
+const piiLoading = ref(false)
+
+const displayField = (value?: string) => (piiRevealed.value ? value || '' : maskText(value))
+
+const togglePii = async () => {
+  if (piiRevealed.value) {
+    piiRevealed.value = false
+    await loadLibrary()
+    return
+  }
+  piiLoading.value = true
+  try {
+    library.value = await Promise.all(
+      library.value.map(async (row) => {
+        const res: any = await http.get(`/resume/${row.id}/reveal`)
+        return res?.code === 0 && res.data ? { ...row, ...res.data } : row
+      }),
+    )
+    piiRevealed.value = true
+    ElMessage.info('已显示完整信息，本次查看已记录审计日志；再次点击可恢复掩码')
+  } finally {
+    piiLoading.value = false
+  }
+}
 
 const editVisible = ref(false)
 const editSaving = ref(false)
@@ -378,7 +421,8 @@ const submit = async () => {
     }
     const data = res.data || {}
     previewList.value = (data.parsed || data.resumes || []).map((item: Resume) => ({ ...item }))
-    rawJson.value = data.rawData || JSON.stringify(data.raw, null, 2) || ''
+    // 后端已对原始返回脱敏，前端再做一次幂等兜底
+    rawJson.value = maskText(data.rawData || JSON.stringify(data.raw, null, 2) || '')
     if (previewList.value.length) {
       message.value = `解析完成，共 ${previewList.value.length} 份，请核对字段后确认入库`
       messageType.value = 'success'
@@ -424,7 +468,7 @@ const confirmSave = async () => {
   }
 }
 
-const openEdit = (row: Resume) => {
+const openEdit = async (row: Resume) => {
   editingId.value = row.id
   editForm.xingming = row.xingming || ''
   editForm.lianxi = row.lianxi || ''
@@ -433,6 +477,18 @@ const openEdit = (row: Resume) => {
   editForm.jingli = row.jingli || ''
   editForm.youshi = row.youshi || ''
   editVisible.value = true
+  // 列表是掩码态，编辑必须取原文，否则保存会把 138****5678 写回库里（后端也有防回写保护）
+  try {
+    const res: any = row.id ? await http.get(`/resume/${row.id}/reveal`) : null
+    if (res?.code === 0 && res.data) {
+      editForm.xingming = res.data.xingming || ''
+      editForm.lianxi = res.data.lianxi || ''
+      editForm.youxiang = res.data.youxiang || ''
+      ElMessage.info('已加载完整字段用于编辑（本次查看已记录审计日志）')
+    }
+  } catch {
+    /* 拦截器已提示，保留掩码值，后端会阻止掩码回写 */
+  }
 }
 
 const saveEdit = async () => {
@@ -459,17 +515,17 @@ const saveEdit = async () => {
 const toPlainText = (row: Resume) => {
   const lines = [
     `姓名：${row.xingming || ''}`,
-    `联系方式：${row.lianxi || ''}`,
-    `邮箱：${row.youxiang || ''}`,
+    `联系方式：${maskText(row.lianxi)}`,
+    `邮箱：${maskText(row.youxiang)}`,
     '',
     '【教育背景】',
-    row.beijing || '',
+    maskText(row.beijing),
     '',
     '【工作经历】',
-    row.jingli || '',
+    maskText(row.jingli),
     '',
     '【个人优势】',
-    row.youshi || '',
+    maskText(row.youshi),
   ]
   return lines.join('\n')
 }
@@ -479,7 +535,7 @@ const handleExport = async (cmd: string, row: Resume) => {
     const text = toPlainText(row)
     try {
       await navigator.clipboard.writeText(text)
-      ElMessage.success('已复制到剪贴板')
+      ElMessage.success('已复制（敏感信息已掩码）')
     } catch {
       // 剪贴板被浏览器策略拦住时的兜底：写一个隐藏 textarea 再 execCommand
       const area = document.createElement('textarea')
@@ -490,7 +546,7 @@ const handleExport = async (cmd: string, row: Resume) => {
       area.select()
       document.execCommand('copy')
       document.body.removeChild(area)
-      ElMessage.success('已复制到剪贴板')
+      ElMessage.success('已复制（敏感信息已掩码）')
     }
     return
   }
@@ -508,10 +564,10 @@ h2{font-size:15px;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid #
 p{white-space:pre-wrap;margin:0}
 </style></head><body>
 <h1>${escapeHtml(row.xingming || '未命名')}</h1>
-<div class="meta">${escapeHtml(row.lianxi || '')}${row.youxiang ? ' · ' + escapeHtml(row.youxiang) : ''}</div>
-<h2>教育背景</h2><p>${escapeHtml(row.beijing || '')}</p>
-<h2>工作经历</h2><p>${escapeHtml(row.jingli || '')}</p>
-<h2>个人优势</h2><p>${escapeHtml(row.youshi || '')}</p>
+<div class="meta">${escapeHtml(maskText(row.lianxi))}${row.youxiang ? ' · ' + escapeHtml(maskText(row.youxiang)) : ''}</div>
+<h2>教育背景</h2><p>${escapeHtml(maskText(row.beijing))}</p>
+<h2>工作经历</h2><p>${escapeHtml(maskText(row.jingli))}</p>
+<h2>个人优势</h2><p>${escapeHtml(maskText(row.youshi))}</p>
 </body></html>`
   const win = window.open('', '_blank', 'width=820,height=900')
   if (!win) {
@@ -695,5 +751,13 @@ onMounted(loadLibrary)
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* 按需揭示后的原文用淡黄底标出，提醒当前是明文态 */
+.pii-plain {
+  background: #fff8e6;
+  border-radius: 3px;
+  padding: 1px 4px;
+  color: #8a5a00;
 }
 </style>

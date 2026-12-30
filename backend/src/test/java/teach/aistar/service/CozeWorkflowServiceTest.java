@@ -40,6 +40,21 @@ class CozeWorkflowServiceTest {
     }
 
     @Test
+    void maskOutboundPiiWhenEnabled() {
+        CozeProperties p = new CozeProperties();
+        String phone = "1381234" + "5678";
+        JSONObject body = CozeWorkflowService.buildRunBody("7709417727047614498",
+                Map.of("resume_text", "联系方式 " + phone, "jd_text", "JD " + phone), p, true);
+        JSONObject params = body.getJSONObject("parameters");
+        assertFalse(params.getString("resume_text").contains(phone));
+        assertTrue(params.getString("resume_text").contains("138****5678"));
+        // 关闭开关时保持原文，便于本地调试
+        JSONObject plain = CozeWorkflowService.buildRunBody("7709417727047614498",
+                Map.of("resume_text", phone), p, false);
+        assertEquals(phone, plain.getJSONObject("parameters").getString("resume_text"));
+    }
+
+    @Test
     void ignoreUnresolvedPlaceholders() {
         CozeProperties p = new CozeProperties();
         p.setAppId("${COZE_APP_ID:}");
