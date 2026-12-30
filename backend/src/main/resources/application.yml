@@ -16,7 +16,7 @@ spring:
     multipart:
       max-file-size: 500MB
       max-request-size: 500MB
-  # MySQL 数据源（沿用课程环境 suqian2026）
+  # MySQL 数据源
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/suqian2026?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true

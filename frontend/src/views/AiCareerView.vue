@@ -383,7 +383,7 @@ const salaryGap = (item: any) => {
 
 const marketUpdated = computed(() => market.value?.updated || '')
 const marketNote = computed(
-  () => market.value?.note || '数据为课程演示用的市场参考区间，按主流招聘平台近期公开区间整理，仅作趋势参考。',
+  () => market.value?.note || '按主流招聘平台近期公开区间整理的市场参考数据，仅作趋势参考。',
 )
 
 const loadMarket = async () => {
