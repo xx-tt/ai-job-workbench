@@ -20,12 +20,13 @@ import SettingsView from '@/views/SettingsView.vue'
 
 const overview = ref<Record<string, any>>({})
 
+/** 首屏导览按求职动线排，不按 W 编号；点击顺序与正文区块顺序一致 */
 const flows = [
   { wf: 'W1', name: '简历解析', desc: 'PDF → 结构化字段', to: 'resume' },
+  { wf: 'W5', name: '岗位推荐', desc: '简历 → 方向与薪资', to: 'career' },
   { wf: 'W2', name: '岗位匹配', desc: '简历 × JD → 匹配分', to: 'match' },
   { wf: 'W3', name: '模拟面试', desc: '出题 · 逐题评分', to: 'interview' },
   { wf: 'W4', name: '求职周报', desc: '统计 → 周报复盘', to: 'dashboard' },
-  { wf: 'W5', name: '岗位推荐', desc: '简历 → 方向与薪资', to: 'career' },
 ]
 
 const num = (value: any) => (value === undefined || value === null ? '—' : value)
@@ -128,7 +129,7 @@ onMounted(loadOverview)
         </div>
       </div>
 
-      <div class="pipe" aria-label="扣子工作流链路">
+      <div class="pipe" aria-label="求职动线 · 扣子工作流">
         <template v-for="(flow, index) in flows" :key="flow.wf">
           <button v-reveal="index * 80" type="button" class="pipe-node" @click="go(flow.to)">
             <span class="pipe-wf">{{ flow.wf }}</span>
@@ -143,10 +144,10 @@ onMounted(loadOverview)
     <!-- 正文：一页到底的 11 个区块，顺序即求职动线 -->
     <div class="secs">
       <SectionShell id="resume"><AiResumeView /></SectionShell>
+      <SectionShell id="career"><AiCareerView /></SectionShell>
+      <SectionShell id="jd-library"><JdLibraryView /></SectionShell>
       <SectionShell id="match"><AiMatchView /></SectionShell>
       <SectionShell id="skill-gap"><SkillGapView /></SectionShell>
-      <SectionShell id="jd-library"><JdLibraryView /></SectionShell>
-      <SectionShell id="career"><AiCareerView /></SectionShell>
       <SectionShell id="interview"><AiInterviewView /></SectionShell>
       <SectionShell id="app-track"><ApplicationBoardView /></SectionShell>
       <SectionShell id="dashboard"><AiDashboardView /></SectionShell>
