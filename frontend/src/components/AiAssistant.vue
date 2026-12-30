@@ -12,9 +12,14 @@
         <div class="panel-head">
           <div>
             <div class="panel-title">AI 求职助手</div>
-            <div class="panel-sub">{{ pageName }} · 扣子智能体</div>
+            <div class="panel-sub">{{ pageName }} · 扣子智能体{{ streamMode ? ' · SSE 流式' : '' }}</div>
           </div>
-          <el-button link @click="open = false">收起</el-button>
+          <div class="head-actions">
+            <el-tooltip content="切换 SSE 流式 / 轮询模式" placement="left">
+              <el-switch v-model="streamMode" size="small" :disabled="!streamEnabled" />
+            </el-tooltip>
+            <el-button link @click="open = false">收起</el-button>
+          </div>
         </div>
 
         <div v-if="!configured" class="notice">
@@ -71,6 +76,8 @@ interface ChatMessage {
 const route = useRoute()
 const mounted = ref(false)
 const configured = ref(true)
+const streamEnabled = ref(true)
+const streamMode = ref(true)
 const open = ref(false)
 const rootRef = ref<HTMLElement>()
 const sending = ref(false)
@@ -131,6 +138,10 @@ const send = async () => {
   draft.value = ''
   sending.value = true
   try {
+    if (streamMode.value && streamEnabled.value) {
+      await sendStream(text)
+      return
+    }
     const res: any = await http.post('/assistant/chat', {
       message: text,
       conversationId: conversationId.value,
@@ -152,6 +163,65 @@ const send = async () => {
   }
 }
 
+/** SSE 流式对话：按行解析 event/data，逐块追加到气泡，降低首字延迟 */
+const sendStream = async (text: string) => {
+  const index = messages.value.push({ role: 'assistant', content: '' }) - 1
+  const response = await fetch('/api/assistant/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: text,
+      conversationId: conversationId.value,
+      context: pageContext.value,
+    }),
+  })
+  if (!response.ok || !response.body) {
+    throw new Error('流式接口返回异常')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let eventName = ''
+  let received = false
+
+  const handleEvent = (name: string, rawData: string) => {
+    if (!rawData.trim()) return
+    let payload: any
+    try {
+      payload = JSON.parse(rawData)
+    } catch {
+      return
+    }
+    if (name === 'delta' && typeof payload.delta === 'string') {
+      received = true
+      messages.value[index].content += payload.delta
+    } else if (name === 'done') {
+      if (payload.conversationId) conversationId.value = payload.conversationId
+    } else if (name === 'error') {
+      throw new Error(payload.message || '流式对话失败')
+    }
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        handleEvent(eventName, line.slice(5).trim())
+        eventName = ''
+      }
+    }
+  }
+  if (!received) {
+    messages.value[index].content = '（没有收到流式回复，可关闭流式开关重试）'
+  }
+}
+
 onMounted(async () => {
   mounted.value = true
   document.addEventListener('click', handleOutsideClick, true)
@@ -163,6 +233,7 @@ onMounted(async () => {
   try {
     const res: any = await http.get('/assistant/status')
     configured.value = res?.code === 0 ? !!res.data?.enabled : false
+    streamEnabled.value = res?.code === 0 ? !!res.data?.streamEnabled : false
   } catch {
     configured.value = false
   }
@@ -268,6 +339,12 @@ const handleEscClose = (event: KeyboardEvent) => {
   font-size: 11.5px;
   color: #8a95a5;
   margin-top: 2px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .panel-body {

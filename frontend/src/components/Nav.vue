@@ -81,6 +81,8 @@ const toolMenus = [
   { path: '/jd-library', title: 'JD 库' },
   { path: '/skill-gap', title: '技能缺口' },
   { path: '/analytics', title: '数据分析' },
+  { path: '/prompt-lab', title: 'Prompt 评测台' },
+  { path: '/llm-monitor', title: 'AI 调用监控' },
   { path: '/settings', title: '设置与自检' },
 ]
 

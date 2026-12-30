@@ -50,6 +50,16 @@ const router = createRouter({
       component: () => import('@/views/AnalyticsView.vue'),
     },
     {
+      path: '/prompt-lab',
+      name: 'promptLab',
+      component: () => import('@/views/PromptLabView.vue'),
+    },
+    {
+      path: '/llm-monitor',
+      name: 'llmMonitor',
+      component: () => import('@/views/LlmMonitorView.vue'),
+    },
+    {
       path: '/settings',
       name: 'settings',
       component: () => import('@/views/SettingsView.vue'),

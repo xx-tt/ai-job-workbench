@@ -15,6 +15,10 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * 站内 AI 助手：把用户问题转发给扣子「智能体」，并维持多轮会话。
@@ -30,13 +34,15 @@ public class AssistantService {
     private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
 
     private final CozeProperties properties;
+    private final LlmCallAuditService auditService;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
-    public AssistantService(CozeProperties properties) {
+    public AssistantService(CozeProperties properties, LlmCallAuditService auditService) {
         this.properties = properties;
+        this.auditService = auditService;
     }
 
     /** 是否已配置智能体 id */
@@ -62,28 +68,141 @@ public class AssistantService {
 
         String question = buildQuestion(message.trim(), context);
         long begin = System.currentTimeMillis();
+        try {
+            Map<String, Object> start = startChat(question, conversationId);
+            String chatId = str(start.get("id"));
+            String convId = str(start.get("conversation_id"));
+            if (chatId == null || chatId.isBlank()) {
+                throw new IllegalStateException("智能体没有返回 chat_id：" + start);
+            }
 
-        Map<String, Object> start = startChat(question, conversationId);
-        String chatId = str(start.get("id"));
-        String convId = str(start.get("conversation_id"));
-        if (chatId == null || chatId.isBlank()) {
-            throw new IllegalStateException("智能体没有返回 chat_id：" + start);
+            String status = waitForCompletion(chatId, convId);
+            if (!"completed".equals(status)) {
+                throw new IllegalStateException("智能体对话未正常结束，状态=" + status);
+            }
+
+            String reply = fetchReply(chatId, convId);
+            long cost = System.currentTimeMillis() - begin;
+            log.info("助手对话完成 conversationId={} chatId={} 耗时={}ms", convId, chatId, cost);
+            audit("assistant", question.length(), reply.length(), cost, "success", null);
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("reply", reply);
+            data.put("conversationId", convId);
+            data.put("chatId", chatId);
+            data.put("cost", cost);
+            return data;
+        } catch (RuntimeException e) {
+            audit("assistant", question.length(), 0, System.currentTimeMillis() - begin, "failed", e.getMessage());
+            throw e;
+        }
+    }
+
+    /**
+     * SSE 流式对话：逐块把扣子智能体的增量回复推给回调，降低首字延迟。
+     *
+     * @return conversationId（供下一轮续接多轮会话）
+     */
+    public String streamChat(String message, String conversationId, String context, Consumer<String> onDelta) {
+        if (!configured()) {
+            throw new IllegalStateException("智能体 ID 未配置，请在 application.yml 填写 coze.api.bot-id");
+        }
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("请输入要问的内容");
         }
 
-        String status = waitForCompletion(chatId, convId);
-        if (!"completed".equals(status)) {
-            throw new IllegalStateException("智能体对话未正常结束，状态=" + status);
+        String question = buildQuestion(message.trim(), context);
+        long begin = System.currentTimeMillis();
+        AtomicReference<String> convId = new AtomicReference<>(conversationId);
+        AtomicInteger outputChars = new AtomicInteger();
+
+        JSONObject body = new JSONObject();
+        body.put("bot_id", properties.getBotId());
+        body.put("user_id", properties.getUserId());
+        body.put("stream", true);
+        body.put("auto_save_history", true);
+        if (conversationId != null && !conversationId.isBlank()) {
+            body.put("conversation_id", conversationId);
         }
+        JSONObject msg = new JSONObject();
+        msg.put("role", "user");
+        msg.put("content", question);
+        msg.put("content_type", "text");
+        JSONArray messages = new JSONArray();
+        messages.add(msg);
+        body.put("additional_messages", messages);
 
-        String reply = fetchReply(chatId, convId);
-        log.info("助手对话完成 conversationId={} chatId={} 耗时={}ms", convId, chatId, System.currentTimeMillis() - begin);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(properties.getBaseUrl() + "/v3/chat"))
+                .timeout(Duration.ofSeconds(120))
+                .header("Authorization", "Bearer " + properties.getToken())
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toJSONString()))
+                .build();
 
-        Map<String, Object> data = new HashMap<>();
-        data.put("reply", reply);
-        data.put("conversationId", convId);
-        data.put("chatId", chatId);
-        data.put("cost", System.currentTimeMillis() - begin);
-        return data;
+        try {
+            HttpResponse<Stream<String>> response = httpClient.send(request, HttpResponse.BodyHandlers.ofLines());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("扣子流式对话返回 HTTP " + response.statusCode());
+            }
+            try (Stream<String> lines = response.body()) {
+                lines.forEach(line -> {
+                    if (!line.startsWith("data:")) {
+                        return;
+                    }
+                    String payload = line.substring(5).trim();
+                    if (payload.isEmpty() || "[DONE]".equals(payload)) {
+                        return;
+                    }
+                    try {
+                        JSONObject event = JSON.parseObject(payload);
+                        String cid = event.getString("conversation_id");
+                        if (cid != null && !cid.isBlank()) {
+                            convId.set(cid);
+                        }
+                        if ("assistant".equals(event.getString("role")) && "answer".equals(event.getString("type"))) {
+                            String delta = event.getString("content");
+                            if (delta != null && !delta.isEmpty()) {
+                                outputChars.addAndGet(delta.length());
+                                onDelta.accept(delta);
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // 忽略单条无法解析的心跳/控制事件
+                    }
+                });
+            }
+            if (outputChars.get() == 0) {
+                throw new IllegalStateException("智能体没有返回流式回答，请检查机器人配置");
+            }
+            long cost = System.currentTimeMillis() - begin;
+            log.info("助手流式对话完成 conversationId={} chars={} 耗时={}ms",
+                    convId.get(), outputChars.get(), cost);
+            audit("assistant_stream", question.length(), outputChars.get(), cost, "success", null);
+            return convId.get();
+        } catch (RuntimeException e) {
+            audit("assistant_stream", question.length(), outputChars.get(),
+                    System.currentTimeMillis() - begin, "failed", e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            audit("assistant_stream", question.length(), outputChars.get(),
+                    System.currentTimeMillis() - begin, "failed", e.getMessage());
+            throw new IllegalStateException("调用扣子流式对话接口失败：" + e.getMessage(), e);
+        }
+    }
+
+    private void audit(String scene, int inputChars, int outputChars, long costMs,
+                       String status, String errorMsg) {
+        if (auditService == null) {
+            return;
+        }
+        try {
+            auditService.record(scene, "coze", properties.getBotId(), status, 0, null,
+                    costMs, inputChars, outputChars, errorMsg);
+        } catch (Exception e) {
+            log.warn("助手调用审计失败（忽略）：{}", e.getMessage());
+        }
     }
 
     /** 把页面上下文拼进问题，让助手知道用户当前在看哪一页 */

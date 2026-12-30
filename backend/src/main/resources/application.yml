@@ -20,7 +20,9 @@ mybatis:
   type-aliases-package: teach.aistar.model
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # 改走 SLF4J：配合 logback-spring.xml 统一 UTF-8、滚动归档与敏感信息脱敏，
+    # 不再把全量 SQL 与简历正文直接刷到控制台
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 # 七牛云（PDF 简历公网 URL，供扣子 LLM 节点读取）
 qiniu:

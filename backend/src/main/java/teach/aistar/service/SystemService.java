@@ -25,15 +25,17 @@ public class SystemService {
     private static final Logger log = LoggerFactory.getLogger(SystemService.class);
 
     /** 项目版本号，随功能迭代手动递增，和 README 的版本记录保持一致 */
-    public static final String VERSION = "1.7.0";
+    public static final String VERSION = "2.0.0";
 
     private static final List<String> TABLES = List.of(
             "jb_resume", "jb_job_match", "jb_interview", "jb_weekly_report", "jb_career_plan",
-            "jb_jd_library", "jb_application", "jb_skill_gap"
+            "jb_jd_library", "jb_application", "jb_skill_gap",
+            "jb_prompt_version", "jb_prompt_eval_case", "jb_prompt_eval_run", "jb_llm_call_log"
     );
 
     private final JdbcTemplate jdbcTemplate;
     private final CozeProperties cozeProperties;
+    private final TtlCacheService cacheService;
 
     @Value("${spring.datasource.url}")
     private String datasourceUrl;
@@ -47,9 +49,10 @@ public class SystemService {
     @Value("${qiniu.access-key}")
     private String qiniuAccessKey;
 
-    public SystemService(JdbcTemplate jdbcTemplate, CozeProperties cozeProperties) {
+    public SystemService(JdbcTemplate jdbcTemplate, CozeProperties cozeProperties, TtlCacheService cacheService) {
         this.jdbcTemplate = jdbcTemplate;
         this.cozeProperties = cozeProperties;
+        this.cacheService = cacheService;
     }
 
     /** 配置与版本概览 */
@@ -65,6 +68,7 @@ public class SystemService {
         data.put("tables", tableCounts());
         data.put("coze", cozeInfo());
         data.put("qiniu", qiniuInfo());
+        data.put("cache", cacheService.stats());
         return data;
     }
 
@@ -73,6 +77,7 @@ public class SystemService {
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(checkDatabase());
         items.add(checkTables());
+        items.add(checkPromptLab());
         items.add(checkCoze());
         items.add(checkQiniu());
         items.add(checkBot());
@@ -112,6 +117,27 @@ public class SystemService {
             item.put("ok", true);
             item.put("detail", counts.size() + " 张表全部可读，共 " + totalRows(counts) + " 行数据");
             item.put("counts", counts);
+        } catch (Exception e) {
+            item.put("ok", false);
+            item.put("detail", "读取失败：" + trim(e.getMessage()));
+        }
+        item.put("ms", System.currentTimeMillis() - start);
+        return item;
+    }
+
+    private Map<String, Object> checkPromptLab() {
+        long start = System.currentTimeMillis();
+        Map<String, Object> item = item("prompt-lab", "Prompt 评测与调用审计");
+        try {
+            Integer versions = jdbcTemplate.queryForObject("select count(*) from jb_prompt_version", Integer.class);
+            Integer cases = jdbcTemplate.queryForObject("select count(*) from jb_prompt_eval_case", Integer.class);
+            Integer logs = jdbcTemplate.queryForObject("select count(*) from jb_llm_call_log", Integer.class);
+            int v = versions == null ? 0 : versions;
+            int c = cases == null ? 0 : cases;
+            int l = logs == null ? 0 : logs;
+            item.put("ok", v > 0 && c > 0);
+            item.put("detail", v + " 个 Prompt 版本 · " + c + " 个评测用例 · " + l + " 条调用审计"
+                    + (v > 0 && c > 0 ? "" : "（请先执行 sql/03-prompt-lab-seed.sql）"));
         } catch (Exception e) {
             item.put("ok", false);
             item.put("detail", "读取失败：" + trim(e.getMessage()));
@@ -176,12 +202,15 @@ public class SystemService {
         return item;
     }
 
+    /** 12 张表的行数统计，30 秒 TTL 缓存，避免设置页每次刷新都打 12 条 count(*) */
     private Map<String, Object> tableCounts() {
-        Map<String, Object> counts = new LinkedHashMap<>();
-        for (String table : TABLES) {
-            counts.put(table, jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class));
-        }
-        return counts;
+        return cacheService.get("system:tableCounts", 30_000L, () -> {
+            Map<String, Object> counts = new LinkedHashMap<>();
+            for (String table : TABLES) {
+                counts.put(table, jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class));
+            }
+            return counts;
+        });
     }
 
     private int totalRows(Map<String, Object> counts) {

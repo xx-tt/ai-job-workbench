@@ -1,6 +1,6 @@
 # AI 智能求职工作台
 
-> 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流
+> 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流｜**v2.0.0**（新增 Prompt 评测台、LLM 调用监控、SSE 流式助手与 CI）
 
 四个界面全部带 AI 能力，标题统一加「AI」：
 
@@ -56,10 +56,12 @@ ai_job_workbench/
 
 ## 三、启动步骤
 
-1. **建表**（首次）
+1. **建表**（首次；两条都可重复执行）
    ```bat
    mysql -h127.0.0.1 -uroot -p suqian2026 < sql\01-schema.sql
+   mysql -h127.0.0.1 -uroot -p suqian2026 < sql\03-prompt-lab-seed.sql
    ```
+   > 第二条建 v2.0 的 Prompt 版本、评测用例与调用审计表，并导入 W1~W5 契约与 10 条回归用例。
 2. **配置密钥与工作流 ID**：先设置环境变量 `DB_PASSWORD` / `QINIU_ACCESS_KEY` / `QINIU_SECRET_KEY` / `COZE_TOKEN`（见 `.env.example`），再在 `backend/src/main/resources/application.yml` 填入自己的扣子工作流 ID（5 个 `work-flow-*-id`）与 `bot-id`；也可把密钥直接填进本地未纳入版本控制的 `application-local.yml`
 3. **启动后端**：双击 `start-backend.bat`，或
    ```bat
@@ -97,7 +99,16 @@ ai_job_workbench/
 | DELETE | `/api/career/{id}` | 删除一条推荐记录 |
 | GET | `/api/career/market` | 岗位薪资行情（29 条真实岗位，抓取自 BOSS 公开页 2026-11-19；不联网） |
 | GET | `/api/assistant/status` | 站内 AI 助手是否已配置 bot_id |
-| POST | `/api/assistant/chat` | `{message, page, conversationId}` → 转扣子智能体 |
+| POST | `/api/assistant/chat` | `{message, page, conversationId}` → 转扣子智能体（轮询） |
+| POST | `/api/assistant/stream` | SSE 流式对话，事件 `ready` / `delta` / `done` / `error` |
+| GET | `/api/prompt-lab/overview` | Prompt 版本数、用例数、评测次数、通过率与合规率 |
+| GET / POST | `/api/prompt-lab/versions` | 查询 / 新增 Prompt 版本与输出契约 |
+| PATCH | `/api/prompt-lab/versions/{id}/status` | 切换版本 active / archive |
+| GET / POST | `/api/prompt-lab/cases` | 查询 / 新增评测用例 |
+| POST | `/api/prompt-lab/eval?scene=&mode=` | 运行契约评测（`mode=sample` 离线 / `live` 在线）并逐条落库 |
+| GET | `/api/prompt-lab/runs` | 评测历史 |
+| GET | `/api/llm-monitor/stats` | 调用总量、成功率、平均耗时、重试、错误码分布与最近明细 |
+| GET | `/api/llm-monitor/cache` | TTL 缓存命中率与条目数 |
 
 > 删除类接口另含 `/api/resume/{id}`、`/api/match/{id}`、`/api/interview/{id}`。
 > 删除简历时会把 `jb_job_match` / `jb_interview` / `jb_career_plan` 的 `resume_id` 置空（`resume_name` 保留），因此历史记录不会指向错人；各列表首列是「序号」，真实主键只以 `ID n` 小字显示在「简历」列。
@@ -140,6 +151,7 @@ ai_job_workbench/
 | 6 四个 AI 页面 | ✅ `npm run build` 通过 |
 | 7 联调 | ✅ 四条链路真跑通（W1 解析→W2 打分→W3 出题/评分→W4 周报），四个页面接口经 5173 代理可取数 |
 | 8 交付 | ✅ README + 启动脚本 + 四页截图（`docs/screenshots/`）+ 联调脚本（`docs/smoke-*.ps1`） |
+| 9 v2.0 工程增强 | ✅ Prompt 评测台 + LLM 调用监控 + SSE 流式助手 + 日志脱敏 + 21 个单测 + GitHub Actions CI |
 
 ### 联调实测记录（2026-11-18）
 
@@ -256,3 +268,15 @@ ai_job_workbench/
 | GET | `/api/system/selfcheck` | 5 项自检（含耗时 ms）与汇总 passed/failed/allPassed |
 
 自检过程中修掉的问题：`SystemService.dbName()` 原本用 `lastIndexOf('/')`，被 JDBC 参数里 `serverTimezone=Asia/Shanghai` 的斜杠带偏，页面曾把库名显示成 `Shanghai&allowPublicKeyRetrieval=true`；改为先截掉 `?` 后的查询串再取最后一段，并把连接串收敛成 `localhost:3306/suqian2026`。
+
+## 十二、v2.0.0 大模型应用工程增强
+
+设计细节与复现步骤见 [docs/PROMPT_LAB_GUIDE.md](docs/PROMPT_LAB_GUIDE.md)。
+
+| 增强 | 实现 | 价值 |
+|---|---|---|
+| Prompt 评测台 `/prompt-lab` | `jb_prompt_version` / `jb_prompt_eval_case` / `jb_prompt_eval_run` + `PromptContractValidator` 纯函数评测引擎 | 把「纯 JSON、字段一致、数组非空、分数区间、不编造、第一人称」转成合规率与通过率，覆盖 W3 空数组/幻觉、W4 视角错位、W1 代码块包裹等 10 条回归用例 |
+| AI 调用监控 `/llm-monitor` | `jb_llm_call_log` + `LlmCallAuditService` 双写（100 条内存环形缓冲 + 落库） | 按场景统计调用量、成功率、平均耗时、4024/5000 退避重试与错误码分布；审计故障不影响主业务 |
+| SSE 流式助手 | `POST /api/assistant/stream` + 前端悬浮窗流式/轮询开关 | 逐块 `delta` 推送降低首字延迟，`done` 回传 `conversationId` 保持多轮会话 |
+| 日志与缓存治理 | `logback-spring.xml` UTF-8 滚动 + `LogMaskConverter` 脱敏 + MyBatis 改 `Slf4jImpl` + `TtlCacheService` 30s 缓存 | 手机号/邮箱/PAT 落盘前掩码，不再把简历正文刷进控制台，设置页 12 张表统计命中缓存 |
+| 测试与 CI | 21 个纯单测（`mvn test -Dtest='!MapperSmokeTest'`）+ `.github/workflows/ci.yml` | push/PR 自动跑后端单测与前端 `vue-tsc + vite build`；自检项由 5 项扩到 6 项，版本升至 `2.0.0` |
