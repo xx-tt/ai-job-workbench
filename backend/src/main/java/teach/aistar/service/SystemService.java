@@ -11,6 +11,8 @@ import teach.aistar.model.WorkflowRunResult;
 import teach.aistar.util.CozeApiClient;
 import teach.aistar.util.CozeApiClient.CozeApiException;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -21,8 +23,10 @@ import java.util.Map;
 /**
  * 设置 / 自检页的数据来源：
  *  - info()：应用与配置概览（版本、库名、各表行数、外部依赖是否配置）
- *  - selfcheck()：逐项自检（数据库连通、数据表可读、扣子配置、七牛配置、助手配置）
- * 只读，不做任何写入
+ *  - selfcheck()：逐项自检，每项都落到真实 I/O（SQL / 扣子鉴权接口 / 七牛域名 HEAD），
+ *    不做「配置非空即通过」的表面判断：数据库探针、12 张表实时行数、Prompt 种子数据、
+ *    PAT 实时鉴权、七牛域名连通性、助手 bot 配置与鉴权
+ * 只读，不做任何写入（除诊断接口内的一次最小工作流试跑）
  */
 @Service
 public class SystemService {
@@ -30,7 +34,7 @@ public class SystemService {
     private static final Logger log = LoggerFactory.getLogger(SystemService.class);
 
     /** 项目版本号，随功能迭代手动递增，和 README 的版本记录保持一致 */
-    public static final String VERSION = "2.2.0";
+    public static final String VERSION = "2.3.0";
 
     private static final List<String> TABLES = List.of(
             "jb_resume", "jb_job_match", "jb_interview", "jb_weekly_report", "jb_career_plan",
@@ -82,15 +86,16 @@ public class SystemService {
         return data;
     }
 
-    /** 逐项自检 */
+    /** 逐项自检（每项都真实探活，不再有「配置非空即绿」的假绿灯） */
     public Map<String, Object> selfcheck() {
+        TokenProbe probe = probeCozeToken();
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(checkDatabase());
         items.add(checkTables());
         items.add(checkPromptLab());
-        items.add(checkCoze());
+        items.add(checkCoze(probe));
         items.add(checkQiniu());
-        items.add(checkBot());
+        items.add(checkBot(probe));
 
         int passed = (int) items.stream().filter(i -> (Boolean) i.get("ok")).count();
         Map<String, Object> data = new LinkedHashMap<>();
@@ -102,6 +107,10 @@ public class SystemService {
         data.put("failed", items.size() - passed);
         data.put("allPassed", passed == items.size());
         return data;
+    }
+
+    /** 一次自检内共享的 PAT 探针结果，避免扣子项与助手项各打一次接口 */
+    private record TokenProbe(boolean ok, int spaces, String detail, String hint, long ms) {
     }
 
     /**
@@ -189,7 +198,11 @@ public class SystemService {
         long start = System.currentTimeMillis();
         Map<String, Object> item = item("tables", "数据表可读");
         try {
-            Map<String, Object> counts = tableCounts();
+            // 自检必须实时查，不复用 tableCounts() 的 30 秒缓存，否则缓存命中时这一项等于没检查
+            Map<String, Object> counts = new LinkedHashMap<>();
+            for (String table : TABLES) {
+                counts.put(table, jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class));
+            }
             item.put("ok", true);
             item.put("detail", counts.size() + " 张表全部可读，共 " + totalRows(counts) + " 行数据");
             item.put("counts", counts);
@@ -203,7 +216,7 @@ public class SystemService {
 
     private Map<String, Object> checkPromptLab() {
         long start = System.currentTimeMillis();
-        Map<String, Object> item = item("prompt-lab", "Prompt 评测与调用审计");
+        Map<String, Object> item = item("prompt-lab", "Prompt 评测台（表与种子数据）");
         try {
             Integer versions = jdbcTemplate.queryForObject("select count(*) from jb_prompt_version", Integer.class);
             Integer cases = jdbcTemplate.queryForObject("select count(*) from jb_prompt_eval_case", Integer.class);
@@ -222,8 +235,12 @@ public class SystemService {
         return item;
     }
 
-    private Map<String, Object> checkCoze() {
-        Map<String, Object> item = item("coze", "扣子工作流配置");
+    /**
+     * 扣子项：配置齐全 + 真实鉴权探针（GET /v1/workspaces）。
+     * 以前只判 token/id 非空，PAT 被重置时这里照样是绿灯，自检形同虚设。
+     */
+    private Map<String, Object> checkCoze(TokenProbe probe) {
+        Map<String, Object> item = item("coze", "扣子工作流配置与鉴权");
         List<String> missing = new ArrayList<>();
         if (isBlank(cozeProperties.getToken())) {
             missing.add("token");
@@ -243,15 +260,22 @@ public class SystemService {
         if (isBlank(cozeProperties.getWorkFlowCareerId())) {
             missing.add("W5 岗位推荐");
         }
-        item.put("ok", missing.isEmpty());
-        item.put("detail", missing.isEmpty()
-                ? "5 个工作流 id + PAT 均已配置"
-                : "缺少配置：" + String.join("、", missing));
+        if (!missing.isEmpty()) {
+            item.put("ok", false);
+            item.put("detail", "缺少配置：" + String.join("、", missing));
+            return item;
+        }
+        item.put("ok", probe.ok());
+        item.put("detail", probe.ok()
+                ? "PAT 鉴权通过 · 可访问 " + probe.spaces() + " 个工作空间 · 5 个工作流 id 已配置"
+                : "5 个工作流 id 已配置，但 PAT 鉴权失败：" + probe.detail() + "｜" + probe.hint());
+        item.put("ms", probe.ms());
         return item;
     }
 
     private Map<String, Object> checkQiniu() {
-        Map<String, Object> item = item("qiniu", "七牛云存储配置");
+        long start = System.currentTimeMillis();
+        Map<String, Object> item = item("qiniu", "七牛云存储（可选留存）");
         List<String> missing = new ArrayList<>();
         if (isBlank(qiniuAccessKey)) {
             missing.add("access-key");
@@ -262,20 +286,103 @@ public class SystemService {
         if (isBlank(qiniuDomain)) {
             missing.add("domain");
         }
-        item.put("ok", missing.isEmpty());
-        item.put("detail", missing.isEmpty()
-                ? "bucket " + qiniuBucket + " · 域名 " + qiniuDomain
-                : "缺少配置：" + String.join("、", missing));
+        if (!missing.isEmpty()) {
+            item.put("ok", false);
+            item.put("detail", "未启用：" + String.join("、", missing) + " 为空；简历解析已改走扣子 file_id，不影响使用");
+            item.put("ms", System.currentTimeMillis() - start);
+            return item;
+        }
+        // 配置齐了不等于域名活着：七牛测试域名被回收后仍会「配置正确」，所以要真发一次 HEAD
+        String error = probeQiniuDomain();
+        item.put("ok", error == null);
+        item.put("detail", error == null
+                ? "bucket " + qiniuBucket + " · 域名可达（" + qiniuDomain + "）"
+                : "bucket " + qiniuBucket + " · 域名不可达（" + error + "）；解析已改走扣子 file_id，"
+                + "此项不影响使用，如需保留归档请换自定义域名");
+        item.put("ms", System.currentTimeMillis() - start);
         return item;
     }
 
-    private Map<String, Object> checkBot() {
+    private Map<String, Object> checkBot(TokenProbe probe) {
         Map<String, Object> item = item("bot", "站内 AI 助手");
-        item.put("ok", !isBlank(cozeProperties.getBotId()));
-        item.put("detail", isBlank(cozeProperties.getBotId())
-                ? "未配置 bot-id，悬浮助手会隐藏"
-                : "bot " + cozeProperties.getBotId() + " · user " + cozeProperties.getUserId());
+        if (isBlank(cozeProperties.getBotId())) {
+            item.put("ok", false);
+            item.put("detail", "未配置 bot-id，悬浮助手会隐藏");
+            return item;
+        }
+        String bot = "bot " + cozeProperties.getBotId() + " · user " + cozeProperties.getUserId();
+        if (!probe.ok()) {
+            item.put("ok", false);
+            item.put("detail", bot + " · PAT 鉴权失败：" + probe.detail());
+            item.put("ms", probe.ms());
+            return item;
+        }
+        item.put("ok", true);
+        item.put("detail", bot + " · " + lastAssistantCall());
+        item.put("ms", probe.ms());
         return item;
+    }
+
+    /** PAT 探针：调一次 GET /v1/workspaces，能通即令牌有效（顺带拿到可访问空间数） */
+    private TokenProbe probeCozeToken() {
+        if (isBlank(cozeProperties.getToken())) {
+            return new TokenProbe(false, 0, "未配置 coze.api.token", "在 application.yml 填 PAT 或设环境变量 COZE_TOKEN", 0);
+        }
+        long start = System.currentTimeMillis();
+        try {
+            JSONObject resp = cozeApiClient.get("/v1/workspaces?page_num=1&page_size=20", Duration.ofSeconds(8));
+            JSONObject data = resp.getJSONObject("data");
+            int count = data == null || data.getJSONArray("items") == null ? 0 : data.getJSONArray("items").size();
+            return new TokenProbe(true, count, "PAT 有效", "", System.currentTimeMillis() - start);
+        } catch (CozeApiException e) {
+            return new TokenProbe(false, 0, "code=" + e.getCode() + " " + trim(e.getMsg()), e.getHint(),
+                    System.currentTimeMillis() - start);
+        } catch (RuntimeException e) {
+            return new TokenProbe(false, 0, "接口不可达：" + trim(e.getMessage()), "检查网络或 coze.api.base-url",
+                    System.currentTimeMillis() - start);
+        }
+    }
+
+    /** 对七牛域名发一次 HEAD：返回 null 表示可达，否则返回失败原因 */
+    private String probeQiniuDomain() {
+        String url = qiniuDomain.trim();
+        if (!url.startsWith("http")) {
+            url = "http://" + url;
+        }
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
+            int code = conn.getResponseCode();
+            return code >= 200 && code < 400 ? null : "HTTP " + code;
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return trim(msg);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /** 读最近一次助手调用记录，证明不只是「配了 bot-id」，而是真的调通过 */
+    private String lastAssistantCall() {
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "select status, create_time, cost_ms from jb_llm_call_log where scene like 'assistant%' "
+                            + "order by id desc limit 1");
+            if (rows == null || rows.isEmpty()) {
+                return "暂无助手调用记录（在本页悬浮助手里问一句即可验证）";
+            }
+            Map<String, Object> row = rows.get(0);
+            Object time = row.get("create_time");
+            return "最近一次对话 " + (time == null ? "-" : String.valueOf(time).substring(0, Math.min(19, String.valueOf(time).length())))
+                    + " " + row.get("status") + "（" + row.get("cost_ms") + "ms）";
+        } catch (Exception e) {
+            return "历史调用记录读取失败：" + trim(e.getMessage());
+        }
     }
 
     /** 12 张表的行数统计，30 秒 TTL 缓存，避免设置页每次刷新都打 12 条 count(*) */
