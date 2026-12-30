@@ -15,8 +15,20 @@ public class CozeProperties {
     /** 扣子开放平台地址 */
     private String baseUrl;
 
-    /** 个人访问令牌 PAT */
+    /** 个人访问令牌 PAT（需开通 run 权限并绑定工作流所在空间） */
     private String token;
+
+    /** 扣子应用 ID：运行「应用内工作流」时必填，资源库工作流留空 */
+    private String appId;
+
+    /** 工作流版本号：仅资源库工作流有效，留空表示最新版本 */
+    private String workflowVersion;
+
+    /** 渠道 ID：默认 1024（API 渠道） */
+    private String connectorId;
+
+    /** 是否异步执行（仅扣子个人付费版 / 企业版支持） */
+    private boolean asyncMode = false;
 
     /** W1 简历解析工作流 ID */
     private String workFlowResumeId;

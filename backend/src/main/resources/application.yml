@@ -36,7 +36,15 @@ qiniu:
 coze:
   api:
     base-url: https://api.coze.cn
-    token: ${COZE_TOKEN:}  # 留空：填自己的值，或设环境变量 COZE_TOKEN
+    token: ${COZE_TOKEN:}  # 留空：填自己的值，或设环境变量 COZE_TOKEN（需开通 run 权限并绑定工作流所在空间）
+    # 新版扣子编程 / TRAE 轻量版：应用内工作流需填 app_id；空间资源库工作流留空即可
+    app-id: ${COZE_APP_ID:}
+    # 资源库工作流可指定版本，如 v0.0.5；留空表示最新版本
+    workflow-version: ${COZE_WORKFLOW_VERSION:}
+    # 渠道 ID，留空默认 1024（API 渠道）
+    connector-id: ${COZE_CONNECTOR_ID:}
+    # 异步执行仅付费版支持，默认关闭
+    async-mode: false
     # W1 简历解析：入参 jianli(Array<File>)，出参 output_list
     work-flow-resume-id: 7708710287435694095
     # W2 岗位匹配：入参 resume_text / jd_text，出参 score/level/hit_points/gap_points/suggestion

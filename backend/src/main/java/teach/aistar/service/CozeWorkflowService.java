@@ -1,40 +1,43 @@
 package teach.aistar.service;
 
 import com.alibaba.fastjson2.JSON;
-import com.coze.openapi.client.workflows.run.RunWorkflowReq;
-import com.coze.openapi.client.workflows.run.RunWorkflowResp;
-import com.coze.openapi.service.service.CozeAPI;
+import com.alibaba.fastjson2.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import teach.aistar.config.CozeProperties;
 import teach.aistar.model.WorkflowRunResult;
+import teach.aistar.util.CozeApiClient;
+import teach.aistar.util.CozeApiClient.CozeApiException;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 扣子工作流调用的统一封装
+ * 扣子工作流调用的统一封装（REST 直连，兼容扣子编程 / TRAE 轻量版新版接口）。
  * <p>
- * 所有 5 条工作流共用：只传 workflowId 和 parameters（parameters 的 key 必须等于工作流
- * 「开始节点」的参数名），返回统一结构，并把每次调用的成本/状态/重试写入审计日志。
+ * 所有 5 条工作流共用：必传 workflow_id + parameters，按配置按需透传
+ * app_id / workflow_version / connector_id / is_async；返回统一结构，
+ * 并把每次调用的成本/状态/重试写入审计日志。
  */
 @Service
 public class CozeWorkflowService {
 
     private static final Logger log = LoggerFactory.getLogger(CozeWorkflowService.class);
-    private static final Pattern CODE_PATTERN = Pattern.compile("code\\s*=\\s*(\\d+)");
+    private static final Pattern CODE_PATTERN = Pattern.compile("code\\s*=\\s*(-?\\d+)");
 
-    private final CozeAPI cozeAPI;
+    /** 官方非流式工作流 90s 断开连接，读取超时设 95s 即可 */
+    private static final Duration RUN_TIMEOUT = Duration.ofSeconds(95);
+    private static final int MAX_RETRY = 2;
+
+    private final CozeApiClient client;
     private final LlmCallAuditService auditService;
     private final CozeProperties properties;
 
-    /** 可重试的错误：插件限流（4024）和扣子内部临时错误（5000） */
-    private static final int MAX_RETRY = 2;
-
-    public CozeWorkflowService(CozeAPI cozeAPI, LlmCallAuditService auditService, CozeProperties properties) {
-        this.cozeAPI = cozeAPI;
+    public CozeWorkflowService(CozeApiClient client, LlmCallAuditService auditService, CozeProperties properties) {
+        this.client = client;
         this.auditService = auditService;
         this.properties = properties;
     }
@@ -51,39 +54,70 @@ public class CozeWorkflowService {
         }
 
         Map<String, Object> params = parameters == null ? Map.of() : parameters;
+        JSONObject body = buildRunBody(workflowId, params, properties);
         int inputChars = safeJsonLength(params);
-        log.info("调用工作流 id={} 参数keys={}", workflowId, params.keySet());
+        log.info("调用工作流 id={} 参数keys={} appId={}", workflowId, params.keySet(),
+                properties == null ? "" : properties.getAppId());
 
         long start = System.currentTimeMillis();
         int[] retries = new int[1];
         try {
-            RunWorkflowResp resp = createWithRetry(workflowId, params, retries);
+            JSONObject resp = createWithRetry(body, retries);
             long cost = System.currentTimeMillis() - start;
-
-            String rawData = resp.getData();
+            String rawData = resp.getString("data");
             Object parsed = parseData(rawData);
+            int code = resp.getIntValue("code");
 
             log.info("工作流执行完成 code={} msg={} 耗时={}ms debugUrl={}",
-                    resp.getCode(), resp.getMsg(), cost, resp.getDebugURL());
+                    code, resp.getString("msg"), cost, resp.getString("debug_url"));
 
-            audit(sceneOf(workflowId), workflowId, resp.getCode() == null || resp.getCode() == 0 ? "success" : "failed",
-                    retries[0], resp.getCode() == null ? null : String.valueOf(resp.getCode()),
-                    cost, inputChars, rawData == null ? 0 : rawData.length(), resp.getMsg());
+            audit(sceneOf(workflowId), workflowId, code == 0 ? "success" : "failed",
+                    retries[0], String.valueOf(code), cost, inputChars,
+                    rawData == null ? 0 : rawData.length(), resp.getString("msg"));
 
             return new WorkflowRunResult(
-                    resp.getCode(),
-                    resp.getMsg(),
-                    resp.getExecuteID(),
+                    code,
+                    resp.getString("msg"),
+                    resp.getString("execute_id"),
                     parsed,
                     rawData,
                     cost,
-                    resp.getDebugURL()
+                    resp.getString("debug_url")
             );
         } catch (RuntimeException e) {
             long cost = System.currentTimeMillis() - start;
-            audit(sceneOf(workflowId), workflowId, "failed", retries[0], extractCode(e.getMessage()),
+            audit(sceneOf(workflowId), workflowId, "failed", retries[0], String.valueOf(extractCode(e)),
                     cost, inputChars, 0, e.getMessage());
             throw e;
+        }
+    }
+
+    /**
+     * 构造 /v1/workflow/run 请求体：旧配置只传 workflow_id + parameters，
+     * 新版应用内工作流填入 app_id 后自动带上，资源库工作流可指定 workflow_version。
+     */
+    public static JSONObject buildRunBody(String workflowId, Map<String, Object> params, CozeProperties p) {
+        JSONObject body = new JSONObject();
+        body.put("workflow_id", workflowId);
+        body.put("parameters", params == null ? new JSONObject() : new JSONObject(params));
+        if (p != null) {
+            putIfPresent(body, "app_id", p.getAppId());
+            putIfPresent(body, "workflow_version", p.getWorkflowVersion());
+            putIfPresent(body, "connector_id", p.getConnectorId());
+            if (p.isAsyncMode()) {
+                body.put("is_async", true);
+            }
+        }
+        return body;
+    }
+
+    private static void putIfPresent(JSONObject body, String key, String value) {
+        if (value == null) {
+            return;
+        }
+        String v = value.trim();
+        if (!v.isEmpty() && !v.startsWith("${")) {
+            body.put(key, v);
         }
     }
 
@@ -101,23 +135,25 @@ public class CozeWorkflowService {
     }
 
     /**
-     * 扣子搜索插件会限流（4024）、服务端也会偶发内部错误（5000），
-     * 这两类都是暂时的，退避重试即可；其它错误（参数错、工作流不存在）直接抛。
+     * 仅对临时性错误退避重试（插件限流 4024、服务端异常 5000、频率限制 4404、网络异常）。
+     * 鉴权失效（4100/4101）、未发布（4200）、参数错误（4000）直接抛，附带修复建议。
      */
-    private RunWorkflowResp createWithRetry(String workflowId, Map<String, Object> params, int[] retries) {
+    private JSONObject createWithRetry(JSONObject body, int[] retries) {
         RuntimeException last = null;
         for (int attempt = 0; attempt <= MAX_RETRY; attempt++) {
             retries[0] = attempt;
             try {
-                return cozeAPI.workflows().runs().create(
-                        RunWorkflowReq.builder()
-                                .workflowID(workflowId)
-                                .parameters(params)
-                                .build()
-                );
+                return client.post("/v1/workflow/run", body.toJSONString(), RUN_TIMEOUT);
             } catch (RuntimeException e) {
                 last = e;
-                if (!retryable(e) || attempt == MAX_RETRY) {
+                int code = extractCode(e);
+                boolean retryable;
+                if (e instanceof CozeApiException && ((CozeApiException) e).getCode() != -1) {
+                    retryable = CozeApiClient.isRetryable(code);
+                } else {
+                    retryable = true;
+                }
+                if (!retryable || attempt == MAX_RETRY) {
                     throw e;
                 }
                 long wait = 3000L * (attempt + 1);
@@ -133,27 +169,25 @@ public class CozeWorkflowService {
         throw last;
     }
 
-    private boolean retryable(RuntimeException e) {
-        String msg = e.getMessage() == null ? "" : e.getMessage();
-        return msg.contains("code=4024") || msg.contains("code=5000")
-                || msg.contains("rate-limited") || msg.contains("unexpected internal error");
-    }
-
-    private String extractCode(String message) {
+    private int extractCode(RuntimeException e) {
+        if (e instanceof CozeApiException) {
+            return ((CozeApiException) e).getCode();
+        }
+        String message = e.getMessage();
         if (message == null) {
-            return null;
+            return -1;
         }
         Matcher matcher = CODE_PATTERN.matcher(message);
         if (matcher.find()) {
-            return matcher.group(1);
+            return Integer.parseInt(matcher.group(1));
         }
         if (message.contains("4024") || message.contains("rate-limited")) {
-            return "4024";
+            return 4024;
         }
         if (message.contains("5000")) {
-            return "5000";
+            return 5000;
         }
-        return "EXCEPTION";
+        return -1;
     }
 
     private int safeJsonLength(Object value) {
@@ -178,9 +212,7 @@ public class CozeWorkflowService {
         }
     }
 
-    /**
-     * 结束节点的 data 是被转义的 JSON 字符串，这里解析成对象；解析失败原样返回
-     */
+    /** 结束节点的 data 是被转义的 JSON 字符串，这里解析成对象；解析失败原样返回 */
     private Object parseData(String data) {
         if (data == null || data.isBlank()) {
             return null;

@@ -30,4 +30,10 @@ public class SystemController {
     public Result<Map<String, Object>> selfcheck() {
         return Result.ok(service.selfcheck());
     }
+
+    /** 扣子连通性深度诊断：验证 PAT、run 权限、工作流发布状态与 app_id 配置 */
+    @GetMapping("coze-diagnose")
+    public Result<Map<String, Object>> cozeDiagnose() {
+        return Result.ok(service.diagnoseCoze());
+    }
 }

@@ -28,7 +28,7 @@
 | 位置 | 内容 |
 |---|---|
 | 后端 | Spring Boot 4.1.2（`starter-webmvc`）+ MyBatis 4.1.0 + MySQL 8.0，端口 **8081** |
-| AI | coze-api 0.4.2（PAT + `workflows().runs().create`） |
+| AI | Coze OpenAPI REST 直连（PAT + 新版 `app_id` / `workflow_version` 兼容 + 错误码诊断；保留 coze-api 0.4.2 SDK） |
 | 存储 | 七牛云 qiniu-java-sdk 7.2.28（华南区域，测试域名 http） |
 | 前端 | Vue 3.5 + TypeScript + Vite 8 + Element Plus 2.14 + vue-router 5 + pinia 4 + axios，端口 **5173** |
 | 数据库 | `suqian2026`，表前缀 `jb_` |
@@ -280,3 +280,14 @@ ai_job_workbench/
 | SSE 流式助手 | `POST /api/assistant/stream` + 前端悬浮窗流式/轮询开关 | 逐块 `delta` 推送降低首字延迟，`done` 回传 `conversationId` 保持多轮会话 |
 | 日志与缓存治理 | `logback-spring.xml` UTF-8 滚动 + `LogMaskConverter` 脱敏 + MyBatis 改 `Slf4jImpl` + `TtlCacheService` 30s 缓存 | 手机号/邮箱/PAT 落盘前掩码，不再把简历正文刷进控制台，设置页 12 张表统计命中缓存 |
 | 测试与 CI | 21 个纯单测（`mvn test -Dtest='!MapperSmokeTest'`）+ `.github/workflows/ci.yml` | push/PR 自动跑后端单测与前端 `vue-tsc + vite build`；自检项由 5 项扩到 6 项，版本升至 `2.0.0` |
+
+## 十三、v2.1.0 扣子新版接口兼容与诊断
+
+实测发现原 PAT 失效（`/v1/workflow/run` 返回 `4100 authentication is invalid`，`/v3/chat` 返回 `4101`）。接口路径未下线，但平台改版后 PAT 需要绑定空间与 `run` 权限、应用内工作流需要 `app_id`。完整排障见 [docs/05-Coze新版接口兼容与排障.md](docs/05-Coze新版接口兼容与排障.md)。
+
+| 改动 | 实现 |
+|---|---|
+| REST 直连客户端 | 新增 `CozeApiClient`：不绑定 SDK 版本，按需透传 `app_id` / `workflow_version` / `connector_id` / `is_async`；把 4100/4101/4200/4000 等错误码翻译成中文修复建议并附 `detail.logid` |
+| 调用与重试 | `CozeWorkflowService` 仅对 4024 / 5000 / 4404 和网络异常退避重试；鉴权失效直接抛错，不浪费等待；`AssistantService` 复用同一客户端并在 SSE 流中识别错误事件 |
+| 一键诊断 | `GET /api/system/coze-diagnose` + 设置页「检测连通性」按钮；命令行运行 `docs/coze-doctor.ps1`（不回显 PAT） |
+| 单测 | 新增 `CozeApiClientTest` 与 `CozeWorkflowServiceTest` 共 6 个纯单测，合计 27 个单测通过，前端构建通过；版本升至 `2.1.0` |

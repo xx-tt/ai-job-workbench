@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import teach.aistar.config.CozeProperties;
+import teach.aistar.util.CozeApiClient;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -35,14 +36,16 @@ public class AssistantService {
 
     private final CozeProperties properties;
     private final LlmCallAuditService auditService;
+    private final CozeApiClient client;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
-    public AssistantService(CozeProperties properties, LlmCallAuditService auditService) {
+    public AssistantService(CozeProperties properties, LlmCallAuditService auditService, CozeApiClient client) {
         this.properties = properties;
         this.auditService = auditService;
+        this.client = client;
     }
 
     /** 是否已配置智能体 id */
@@ -115,6 +118,7 @@ public class AssistantService {
         long begin = System.currentTimeMillis();
         AtomicReference<String> convId = new AtomicReference<>(conversationId);
         AtomicInteger outputChars = new AtomicInteger();
+        AtomicReference<String> streamError = new AtomicReference<>();
 
         JSONObject body = new JSONObject();
         body.put("bot_id", properties.getBotId());
@@ -157,6 +161,13 @@ public class AssistantService {
                     }
                     try {
                         JSONObject event = JSON.parseObject(payload);
+                        int code = event.getIntValue("code");
+                        if (code != 0) {
+                            String errMsg = event.getString("msg");
+                            streamError.set("扣子接口返回错误 code=" + code + "：" + errMsg
+                                    + "｜处理建议：" + CozeApiClient.explain(code, errMsg));
+                            return;
+                        }
                         String cid = event.getString("conversation_id");
                         if (cid != null && !cid.isBlank()) {
                             convId.set(cid);
@@ -173,8 +184,11 @@ public class AssistantService {
                     }
                 });
             }
+            if (streamError.get() != null) {
+                throw new IllegalStateException(streamError.get());
+            }
             if (outputChars.get() == 0) {
-                throw new IllegalStateException("智能体没有返回流式回答，请检查机器人配置");
+                throw new IllegalStateException("智能体没有返回流式回答，请检查机器人配置与 PAT 权限");
             }
             long cost = System.currentTimeMillis() - begin;
             log.info("助手流式对话完成 conversationId={} chars={} 耗时={}ms",
@@ -287,43 +301,11 @@ public class AssistantService {
     }
 
     private JSONObject post(String path, String jsonBody) {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(properties.getBaseUrl() + path))
-                .timeout(Duration.ofSeconds(30))
-                .header("Authorization", "Bearer " + properties.getToken())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-                .build();
-        return send(request);
+        return client.post(path, jsonBody, Duration.ofSeconds(30));
     }
 
     private JSONObject get(String path) {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(properties.getBaseUrl() + path))
-                .timeout(Duration.ofSeconds(20))
-                .header("Authorization", "Bearer " + properties.getToken())
-                .GET()
-                .build();
-        return send(request);
-    }
-
-    private JSONObject send(HttpRequest request) {
-        try {
-            HttpResponse<String> resp = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            JSONObject json = JSON.parseObject(resp.body());
-            if (json == null) {
-                throw new IllegalStateException("扣子返回内容无法解析：" + resp.body());
-            }
-            int code = json.getIntValue("code");
-            if (code != 0) {
-                throw new IllegalStateException("扣子接口返回错误 code=" + code + "：" + json.getString("msg"));
-            }
-            return json;
-        } catch (IllegalStateException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalStateException("调用扣子对话接口失败：" + e.getMessage(), e);
-        }
+        return client.get(path, Duration.ofSeconds(20));
     }
 
     private String str(Object value) {

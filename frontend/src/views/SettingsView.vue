@@ -66,7 +66,10 @@
           <template #header>
             <div class="card-head">
               <span>扣子工作流</span>
-              <span class="soft-tip">{{ info.coze?.tokenConfigured ? 'PAT 已配置' : 'PAT 未配置' }}</span>
+              <div class="head-inline">
+                <span class="soft-tip">{{ info.coze?.tokenConfigured ? 'PAT 已配置' : 'PAT 未配置' }}</span>
+                <el-button size="small" :loading="diagnosing" @click="runCozeDiagnose">检测连通性</el-button>
+              </div>
             </div>
           </template>
           <el-table :data="info.coze?.workflows || []" size="small" border>
@@ -78,6 +81,15 @@
               </template>
             </el-table-column>
           </el-table>
+          <div v-if="cozeDiag" class="diag-box" :class="cozeDiag.ok ? 'diag-ok' : 'diag-bad'">
+            <div class="diag-title">{{ cozeDiag.ok ? '✓ 扣子连接正常' : '! 扣子连接异常' }}</div>
+            <div v-if="cozeDiag.tokenDetail">{{ cozeDiag.tokenDetail }}</div>
+            <div v-if="cozeDiag.detail">{{ cozeDiag.detail }}</div>
+            <div v-if="cozeDiag.hint" class="diag-hint">处理建议：{{ cozeDiag.hint }}</div>
+            <div v-if="cozeDiag.debugUrl" class="diag-hint">
+              调试链接：<a :href="cozeDiag.debugUrl" target="_blank" rel="noreferrer">查看扣子执行详情</a>
+            </div>
+          </div>
         </el-card>
       </el-col>
       <el-col :span="12">
@@ -128,6 +140,8 @@ import TableSkeleton from '@/components/TableSkeleton.vue'
 const info = ref<any>({})
 const check = ref<any>({ items: [] })
 const checking = ref(false)
+const diagnosing = ref(false)
+const cozeDiag = ref<any>(null)
 
 const tableRows = computed(() => {
   const counts = info.value.tables || {}
@@ -152,6 +166,7 @@ const apiRows = [
   { method: 'GET', path: '/api/health', desc: '健康检查' },
   { method: 'GET', path: '/api/system/info', desc: '运行环境与配置概览' },
   { method: 'GET', path: '/api/system/selfcheck', desc: '逐项自检' },
+  { method: 'GET', path: '/api/system/coze-diagnose', desc: '扣子 PAT / 工作流连通性诊断' },
   { method: 'GET', path: '/api/analytics/summary', desc: '数据分析聚合' },
   { method: 'GET', path: '/api/resume/list', desc: '简历列表' },
   { method: 'POST', path: '/api/resume/upload?preview=true', desc: '上传解析（预览不入库）' },
@@ -198,6 +213,27 @@ const runCheck = async () => {
     /* 拦截器已提示 */
   } finally {
     checking.value = false
+  }
+}
+
+const runCozeDiagnose = async () => {
+  diagnosing.value = true
+  try {
+    const res: any = await http.get('/system/coze-diagnose', { timeout: 90000 })
+    if (res?.code !== 0) {
+      ElMessage.error(res?.msg || '诊断失败')
+      return
+    }
+    cozeDiag.value = res.data || {}
+    if (cozeDiag.value.ok) {
+      ElMessage.success('扣子连接正常')
+    } else {
+      ElMessage.warning('扣子连接异常，请按下方建议处理')
+    }
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    diagnosing.value = false
   }
 }
 
@@ -365,5 +401,42 @@ onMounted(async () => {
 .method.delete {
   background: #fdf0ee;
   color: #c0392b;
+}
+
+.head-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diag-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-all;
+}
+
+.diag-ok {
+  background: #eefaf3;
+  border: 1px solid #bfe8d5;
+  color: #1b6f4b;
+}
+
+.diag-bad {
+  background: #fdf0ee;
+  border: 1px solid #f3cec7;
+  color: #a33a2b;
+}
+
+.diag-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.diag-hint {
+  margin-top: 4px;
+  opacity: 0.92;
 }
 </style>

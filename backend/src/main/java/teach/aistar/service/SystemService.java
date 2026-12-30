@@ -5,8 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import com.alibaba.fastjson2.JSONObject;
 import teach.aistar.config.CozeProperties;
+import teach.aistar.model.WorkflowRunResult;
+import teach.aistar.util.CozeApiClient;
+import teach.aistar.util.CozeApiClient.CozeApiException;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,7 +30,7 @@ public class SystemService {
     private static final Logger log = LoggerFactory.getLogger(SystemService.class);
 
     /** 项目版本号，随功能迭代手动递增，和 README 的版本记录保持一致 */
-    public static final String VERSION = "2.0.0";
+    public static final String VERSION = "2.1.0";
 
     private static final List<String> TABLES = List.of(
             "jb_resume", "jb_job_match", "jb_interview", "jb_weekly_report", "jb_career_plan",
@@ -36,6 +41,8 @@ public class SystemService {
     private final JdbcTemplate jdbcTemplate;
     private final CozeProperties cozeProperties;
     private final TtlCacheService cacheService;
+    private final CozeApiClient cozeApiClient;
+    private final CozeWorkflowService cozeWorkflowService;
 
     @Value("${spring.datasource.url}")
     private String datasourceUrl;
@@ -49,10 +56,13 @@ public class SystemService {
     @Value("${qiniu.access-key}")
     private String qiniuAccessKey;
 
-    public SystemService(JdbcTemplate jdbcTemplate, CozeProperties cozeProperties, TtlCacheService cacheService) {
+    public SystemService(JdbcTemplate jdbcTemplate, CozeProperties cozeProperties, TtlCacheService cacheService,
+                         CozeApiClient cozeApiClient, CozeWorkflowService cozeWorkflowService) {
         this.jdbcTemplate = jdbcTemplate;
         this.cozeProperties = cozeProperties;
         this.cacheService = cacheService;
+        this.cozeApiClient = cozeApiClient;
+        this.cozeWorkflowService = cozeWorkflowService;
     }
 
     /** 配置与版本概览 */
@@ -91,6 +101,72 @@ public class SystemService {
         data.put("passed", passed);
         data.put("failed", items.size() - passed);
         data.put("allPassed", passed == items.size());
+        return data;
+    }
+
+    /**
+     * 扣子连通性深度诊断（仅在用户主动点击时调用）：
+     * 1) GET /v1/workspaces 验证 PAT 是否有效
+     * 2) 用 W2 最小入参试跑一次工作流，验证 run 权限、发布状态与 app_id 是否匹配
+     * 只返回错误码、日志 id 与修复建议，绝不回显 PAT。
+     */
+    public Map<String, Object> diagnoseCoze() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("checkedAt", LocalDateTime.now().withNano(0).toString());
+        long start = System.currentTimeMillis();
+
+        if (isBlank(cozeProperties.getToken())) {
+            data.put("ok", false);
+            data.put("stage", "config");
+            data.put("detail", "未配置 coze.api.token");
+            data.put("hint", "请填入有效的扣子 PAT（开通 run 权限并绑定工作流所在空间）");
+            return data;
+        }
+
+        try {
+            JSONObject spaces = cozeApiClient.get("/v1/workspaces?page_num=1&page_size=20", Duration.ofSeconds(15));
+            int count = spaces.getJSONObject("data") == null || spaces.getJSONObject("data").getJSONArray("items") == null
+                    ? 0 : spaces.getJSONObject("data").getJSONArray("items").size();
+            data.put("tokenOk", true);
+            data.put("spaces", count);
+            data.put("tokenDetail", "PAT 有效，可访问 " + count + " 个工作空间");
+        } catch (CozeApiException e) {
+            data.put("ok", false);
+            data.put("stage", "token");
+            data.put("code", e.getCode());
+            data.put("detail", e.getMessage());
+            data.put("hint", e.getHint());
+            data.put("ms", System.currentTimeMillis() - start);
+            log.warn("扣子 PAT 诊断失败 code={} msg={}", e.getCode(), e.getMsg());
+            return data;
+        }
+
+        try {
+            WorkflowRunResult result = cozeWorkflowService.run(cozeProperties.getWorkFlowMatchId(),
+                    Map.of("resume_text", "连通性自检", "jd_text", "连通性自检"));
+            data.put("ok", result.isSuccess());
+            data.put("stage", "workflow");
+            data.put("code", result.getCode());
+            data.put("detail", "W2 试运行完成，耗时 " + result.getCost() + "ms"
+                    + (result.isSuccess() ? "" : "：" + result.getMsg()));
+            data.put("hint", result.isSuccess()
+                    ? "PAT、run 权限与工作流发布状态均正常"
+                    : CozeApiClient.explain(result.getCode() == null ? -1 : result.getCode(), result.getMsg()));
+            data.put("debugUrl", result.getDebugUrl());
+        } catch (CozeApiException e) {
+            data.put("ok", false);
+            data.put("stage", "workflow");
+            data.put("code", e.getCode());
+            data.put("detail", e.getMessage());
+            data.put("hint", e.getHint());
+            log.warn("扣子工作流诊断失败 code={} msg={}", e.getCode(), e.getMsg());
+        } catch (RuntimeException e) {
+            data.put("ok", false);
+            data.put("stage", "workflow");
+            data.put("detail", trim(e.getMessage()));
+            data.put("hint", "检查 workflow_id / app_id 配置，或稍后重试");
+        }
+        data.put("ms", System.currentTimeMillis() - start);
         return data;
     }
 
@@ -235,6 +311,10 @@ public class SystemService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("baseUrl", cozeProperties.getBaseUrl());
         map.put("tokenConfigured", !isBlank(cozeProperties.getToken()));
+        map.put("appId", isBlank(cozeProperties.getAppId()) ? "" : cozeProperties.getAppId());
+        map.put("workflowVersion", isBlank(cozeProperties.getWorkflowVersion()) ? "" : cozeProperties.getWorkflowVersion());
+        map.put("connectorId", isBlank(cozeProperties.getConnectorId()) ? "1024(默认)" : cozeProperties.getConnectorId());
+        map.put("asyncMode", cozeProperties.isAsyncMode());
         map.put("botConfigured", !isBlank(cozeProperties.getBotId()));
         map.put("workflows", List.of(
                 workflow("W1", "简历解析", cozeProperties.getWorkFlowResumeId()),
