@@ -8,6 +8,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -41,6 +42,12 @@ public class GlobalExceptionHandler {
     public Result<Void> handleMissingPart(Exception e) {
         log.warn("缺少请求参数: {}", e.getMessage());
         return Result.fail(400, "请选择要上传的文件（字段名 files）");
+    }
+
+    /** SSE / 异步请求被客户端主动断开：属正常现象，不按系统异常刷 ERROR 栈 */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleClientDisconnect(AsyncRequestNotUsableException e) {
+        log.debug("客户端已断开异步连接: {}", e.getMessage());
     }
 
     /** 工作流未配置 / 上游工作流失败：503 + 原始提示，前端直接展示这句话 */

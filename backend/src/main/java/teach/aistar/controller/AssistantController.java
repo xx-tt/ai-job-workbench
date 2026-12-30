@@ -68,6 +68,12 @@ public class AssistantController {
                 emitter.send(SseEmitter.event().name("done").data(Map.of("conversationId", conversationId == null ? "" : conversationId)));
                 emitter.complete();
             } catch (Exception e) {
+                if (clientGone(e)) {
+                    // 客户端主动断开属正常场景，不再尝试补发 error 事件
+                    log.debug("客户端已断开，结束流式推送: {}", e.getMessage());
+                    emitter.completeWithError(e);
+                    return;
+                }
                 log.warn("流式助手异常：{}", e.getMessage());
                 try {
                     emitter.send(SseEmitter.event().name("error")
@@ -79,6 +85,21 @@ public class AssistantController {
             }
         });
         return emitter;
+    }
+
+    /** SSE 对端断开 / emitter 已结束，不该记成服务异常 */
+    private static boolean clientGone(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof IOException) {
+                return true;
+            }
+            String m = t.getMessage();
+            if (m != null && (m.contains("客户端已断开") || m.contains("has already completed")
+                    || m.contains("Broken pipe") || m.contains("Connection reset"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public record ChatRequest(String message, String conversationId, String context) {
