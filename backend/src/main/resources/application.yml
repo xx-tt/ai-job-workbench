@@ -1,0 +1,50 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: ai-job-workbench
+  servlet:
+    multipart:
+      max-file-size: 500MB
+      max-request-size: 500MB
+  # MySQL 数据源（沿用课程环境 suqian2026）
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/suqian2026?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: ${DB_PASSWORD:}  # 留空：填自己的值，或设环境变量 DB_PASSWORD
+
+# MyBatis 配置
+mybatis:
+  type-aliases-package: teach.aistar.model
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# 七牛云（PDF 简历公网 URL，供扣子 LLM 节点读取）
+qiniu:
+  access-key: ${QINIU_ACCESS_KEY:}  # 留空：填自己的值，或设环境变量 QINIU_ACCESS_KEY
+  secret-key: ${QINIU_SECRET_KEY:}  # 留空：填自己的值，或设环境变量 QINIU_SECRET_KEY
+  bucket: xtx2026
+  # 测试域名只支持 http，代码里是 domain + "/" + fileName
+  domain: http://tomzbiyry.hn-bkt.clouddn.com
+
+# 扣子工作流
+coze:
+  api:
+    base-url: https://api.coze.cn
+    token: ${COZE_TOKEN:}  # 留空：填自己的值，或设环境变量 COZE_TOKEN
+    # W1 简历解析：入参 jianli(Array<File>)，出参 output_list
+    work-flow-resume-id: 7708710287435694095
+    # W2 岗位匹配：入参 resume_text / jd_text，出参 score/level/hit_points/gap_points/suggestion
+    work-flow-match-id: 7709417727047614498
+    # W3 模拟面试：入参 stage(generate|score) / resume_text / jd_text / question / answer
+    work-flow-interview-id: 7709431084246106155
+    # W4 求职周报：入参 stats_json / period，出参 summary/highlights/todos/risk
+    work-flow-report-id: 7709426155375804431
+    # W5 岗位推荐：入参 resume_text，出参 recommend_jobs / outlook / salary（未填则页面会提示未配置）
+    work-flow-career-id: 7709486089116270643
+    # 站内 AI 助手：扣子智能体发布为 API 渠道后的 bot_id（19 位）；未填时悬浮窗自动隐藏
+    bot-id: 7709445999970254875
+    user-id: u_job_workbench

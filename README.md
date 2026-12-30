@@ -1,0 +1,258 @@
+# AI 智能求职工作台
+
+> 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流
+
+四个界面全部带 AI 能力，标题统一加「AI」：
+
+| 页面 | 路由 | AI 工作流 | 做什么 |
+|---|---|---|---|
+| AI 简历解析 | `/ai-resume` | W1 简历解析 | 上传 PDF → 七牛云 → 扣子解析 → 六字段入库 |
+| AI 岗位匹配 | `/ai-match` | W2 岗位匹配 | 简历 + JD → 匹配度 / 命中点 / 差距点 / 补强建议 |
+| AI 模拟面试 | `/ai-interview` | W3 模拟面试 | `stage=generate` 出题，`stage=score` 逐题评分 |
+| AI 求职看板 | `/ai-dashboard` | W4 求职周报 | 统计聚合 + AI 周报（总结/亮点/待办/风险） |
+
+## 页面预览
+
+| AI 岗位匹配 | AI 模拟面试 | AI 求职看板 |
+|---|---|---|
+| ![AI 岗位匹配](docs/screenshots/2-ai-match.png) | ![AI 模拟面试](docs/screenshots/3-ai-interview.png) | ![AI 求职看板](docs/screenshots/4-ai-dashboard.png) |
+
+| AI 岗位推荐 | 真实岗位链接 |
+|---|---|
+| ![AI 岗位推荐](docs/screenshots/5-ai-career.png) | ![真实岗位链接](docs/screenshots/links_realtime.png) |
+
+> 仓库已脱敏：密钥留空、联系方式与含手机号的截图已移除。本地运行前请按 [GITHUB_UPLOAD.md](GITHUB_UPLOAD.md) 配置自己的密钥与扣子工作流 ID。
+
+## 一、技术栈
+
+| 位置 | 内容 |
+|---|---|
+| 后端 | Spring Boot 4.1.2（`starter-webmvc`）+ MyBatis 4.1.0 + MySQL 8.0，端口 **8081** |
+| AI | coze-api 0.4.2（PAT + `workflows().runs().create`） |
+| 存储 | 七牛云 qiniu-java-sdk 7.2.28（华南区域，测试域名 http） |
+| 前端 | Vue 3.5 + TypeScript + Vite 8 + Element Plus 2.14 + vue-router 5 + pinia 4 + axios，端口 **5173** |
+| 数据库 | `suqian2026`，表前缀 `jb_` |
+
+## 二、目录
+
+```
+ai_job_workbench/
+├─ backend/
+│  ├─ pom.xml
+│  └─ src/main/java/teach/aistar/
+│     ├─ AiJobWorkbenchApplication.java
+│     ├─ config/     CozeConfig, CozeProperties, CorsConfig
+│     ├─ controller/ ResumeController, MatchController, InterviewController, DashboardController, HealthController
+│     ├─ service/    CozeWorkflowService, QiniuService, ResumeService, MatchService, InterviewService, DashboardService
+│     ├─ mapper/     ResumeMapper, JobMatchMapper, InterviewMapper, WeeklyReportMapper
+│     ├─ model/      Resume, JobMatch, Interview, WeeklyReport, Result, WorkflowRunResult
+│     ├─ util/       WorkflowJsonUtils
+│     └─ handler/    GlobalExceptionHandler
+├─ frontend/src/{views,components,router,http,assets}
+├─ sql/01-schema.sql
+├─ docs/00-项目大纲.md, 01-扣子工作流搭建手册.md
+└─ start-backend.bat / start-frontend.bat
+```
+
+## 三、启动步骤
+
+1. **建表**（首次）
+   ```bat
+   mysql -h127.0.0.1 -uroot -p suqian2026 < sql\01-schema.sql
+   ```
+2. **配置密钥与工作流 ID**：先设置环境变量 `DB_PASSWORD` / `QINIU_ACCESS_KEY` / `QINIU_SECRET_KEY` / `COZE_TOKEN`（见 `.env.example`），再在 `backend/src/main/resources/application.yml` 填入自己的扣子工作流 ID（5 个 `work-flow-*-id`）与 `bot-id`；也可把密钥直接填进本地未纳入版本控制的 `application-local.yml`
+3. **启动后端**：双击 `start-backend.bat`，或
+   ```bat
+   cd backend && mvn spring-boot:run
+   ```
+4. **启动前端**：双击 `start-frontend.bat`，或
+   ```bat
+   cd frontend && npm install && npm run dev
+   ```
+5. 浏览器打开 <http://localhost:5173>
+
+## 四、接口清单
+
+所有接口同时映射 `/xxx` 与 `/api/xxx`（前端走 `/api`，vite 代理会去掉前缀）。
+统一返回：`{"code":0,"msg":"ok","data":...}`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查 |
+| POST | `/api/resume/upload` | 上传 PDF（字段名 `files`，可多选），调 W1 解析入库 |
+| GET | `/api/resume/list` | 简历库列表 |
+| GET | `/api/resume/{id}` | 单份简历 |
+| POST | `/api/match/run` | `{resumeId, jdText}` → 调 W2 |
+| GET | `/api/match/list` | 匹配记录 |
+| POST | `/api/interview/generate` | `{resumeId, jdText}` → 调 W3 `stage=generate` |
+| POST | `/api/interview/submit` | `{interviewId, answers:[{q,answer}]}` → 逐题调 W3 `stage=score` 并汇总 |
+| GET | `/api/interview/list` | 面试记录 |
+| GET | `/api/dashboard/stats` | 看板统计（含周环比、近 7 天 daily、周报份数） |
+| POST | `/api/dashboard/report` | `{period}` → 调 W4 生成周报 |
+| GET | `/api/dashboard/report/last` | 最近一条周报 |
+| DELETE | `/api/dashboard/report/{id}` | 删除一份周报 |
+| POST | `/api/career/run` | `{resumeId}` → 调 W5 生成岗位推荐 + 就业/薪资预测 |
+| GET | `/api/career/list` | 推荐记录 |
+| GET | `/api/career/{id}` | 单条推荐记录 |
+| DELETE | `/api/career/{id}` | 删除一条推荐记录 |
+| GET | `/api/career/market` | 岗位薪资行情（29 条真实岗位，抓取自 BOSS 公开页 2026-11-19；不联网） |
+| GET | `/api/assistant/status` | 站内 AI 助手是否已配置 bot_id |
+| POST | `/api/assistant/chat` | `{message, page, conversationId}` → 转扣子智能体 |
+
+> 删除类接口另含 `/api/resume/{id}`、`/api/match/{id}`、`/api/interview/{id}`。
+> 删除简历时会把 `jb_job_match` / `jb_interview` / `jb_career_plan` 的 `resume_id` 置空（`resume_name` 保留），因此历史记录不会指向错人；各列表首列是「序号」，真实主键只以 `ID n` 小字显示在「简历」列。
+
+## 五、工作流参数约定（后端按这个解析）
+
+| 工作流 | 开始节点入参 | 结束节点出参 |
+|---|---|---|
+| W1 简历解析 | `jianli` : Array\<File\>（七牛 URL 数组） | `output_list` : Array\<Object\>，每项含 `xingming/lianxi/youxiang/beijing/jingli/youshi` |
+| W2 岗位匹配 | `resume_text`, `jd_text` : String | `score`(Number), `level`(String), `hit_points`(Array), `gap_points`(Array), `suggestion`(String) |
+| W3 模拟面试 | `stage`(generate/score), `resume_text`, `jd_text`, `question`, `answer` | generate → `questions`(Array\<Object\>)；score → `score`, `comment`, `dimensions`(Object), `suggestion` |
+| W4 求职周报 | `stats_json` : String, `period` : String | `summary`, `highlights`(Array), `todos`(Array), `risk` |
+| W5 岗位推荐 | `resume_text` : String | 一个 JSON 对象：`recommend_jobs`(Array，每项 `job/match_reason/gap/salary`)、`outlook`(行业趋势/岗位需求/竞争程度/建议)、`salary`(区间/参考城市/测算依据)、`job_links`(可选，Array，每项 `job/company/city/salary/url/reason`，由搜索节点产出) |
+
+### 已发布的工作流 id（2026-11-18 实测全部 code=0）
+
+| 工作流 | id | 状态 |
+|---|---|---|
+| W1 简历解析 | `7708710287435694095` | ✅ 已发布，实测解析成功 |
+| W2 岗位匹配 | `7709417727047614498` | ✅ 已发布，实测 73~75 分 |
+| W3 模拟面试 | `7709431084246106155` | ✅ 已发布，出题 + 评分双分支可用 |
+| W4 求职周报 | `7709426155375804431` | ✅ 已发布，四变量返回正常 |
+| W5 岗位推荐 | `7709486089116270643` | ✅ 已发布，实测 3 个岗位 + 薪资区间（cost≈1.6 万 token） |
+
+> 空间 `space_id = 7518253866832805929`；id 一律 19 位，少一位就报 `code=4000`。
+> 站内 AI 助手另用智能体 `bot_id = 7709445999970254875`（配置项 `coze.api.bot-id`）。
+
+> 字段名对不上不用返工工作流，改后端 `WorkflowJsonUtils` 的取值 key 即可。
+
+## 六、当前进度
+
+| 阶段 | 状态 |
+|---|---|
+| 0 准备 | ✅ 环境体检 + 骨架目录 |
+| 1 后端骨架 | ✅ `/api/health` 返回 code=0 |
+| 2 数据层 | ✅ 4 张表 + 4 个 Mapper（`MapperSmokeTest` 通过） |
+| 3 AI 基础层 | ✅ Coze 封装 / 七牛上传 / JSON 兼容工具 |
+| 4 四条业务链路 | ✅ 4 组接口，未配置 id 时报错清晰 |
+| 5 前端骨架 | ✅ Vite 代理 `/api` 打通，`/api/health` 经代理可访问 |
+| 6 四个 AI 页面 | ✅ `npm run build` 通过 |
+| 7 联调 | ✅ 四条链路真跑通（W1 解析→W2 打分→W3 出题/评分→W4 周报），四个页面接口经 5173 代理可取数 |
+| 8 交付 | ✅ README + 启动脚本 + 四页截图（`docs/screenshots/`）+ 联调脚本（`docs/smoke-*.ps1`） |
+
+### 联调实测记录（2026-11-18）
+
+| 链路 | 结果 |
+|---|---|
+| W1 上传 sample-resume.pdf | `code=0`，解析出 6 字段入库，简历 id=1，fileUrl 落七牛 |
+| W2 岗位匹配（Java 后端 JD） | `code=0`，score=75 / level=较高 / 5 命中点 / 3 差距点 |
+| W3 出题 | `code=0`，5 题（2 项目 + 2 技术 + 1 行为） |
+| W3 评分（5 题逐题调用） | `code=0`，单题 20~60 分，总分均值 34，四维 dimensions 齐全 |
+| W4 周报 | `code=0`，summary/highlights(3)/todos(3)/risk 全部生成并入库 |
+
+已知问题与已做处理：
+
+1. ~~W3 出题虚构简历里没有的项目~~ → **已修复**：根因是出题节点的用户提示词没引用 `{{resume}}`/`{{jd}}`，模型看不到简历。补上变量后 5 题全部点名「AI 简历解析与岗位匹配系统」。后端另加了「简历原文包标识 + 一次重试」兜底（`InterviewService.GROUNDING_HINT`）。
+2. ~~W4 视角跑成 HR~~ → **已修复**：在系统提示词里加了「求职者本人第一人称」约束，输出已变为「我上传 1 份简历…」。
+3. 出题偶发返回空数组（模型没按 JSON 输出），后端已自动重试一次，仍失败才报 503。
+4. 接口直接返回的新增对象 `createTime` 为 null（插入语句未回填，列表查询不受影响）。
+
+## 七、页面功能补全
+
+| 改动 | 说明 |
+|---|---|
+| 面试页历史表新增「操作」列 | 进行中 → **继续作答**（把题目和已填答案载回作答区）；已完成 → **查看详情**（回显逐题评分、总分、四维） |
+| 新增第五页「AI 岗位推荐」 | 选简历 → W5 → 推荐岗位三卡 + 就业预测 + 薪资预测 + 岗位行情滚动条 + 推荐历史 |
+| 简历解析页 | 顶部三张指标卡（份数 / 平均完整度 / 技能标签数）；简历库新增「完整度」进度条列与「技能标签」列（41 词技能词表自动匹配） |
+| 岗位匹配页 | 匹配度仪表盘放大 + 本次分与历史均分对比胶囊 + 「用这份 JD 去模拟面试」（带 resumeId/jd 跳转）+ 命中/缺口元信息行 + 历史表匹配度进度条 |
+| 模拟面试页 | 四维表现雷达图（echarts）+ 五维数值胶囊 + 成绩趋势折线（≥2 场才显示）+ 已答 n/共 n 作答进度 |
+| 求职看板页 | 卡片周环比箭头 + 近 7 天「投递与面试」双色柱状图 + 下周行动可勾选待办 + 周报份数卡 |
+| 岗位推荐页 | 推荐方向 / 薪资区间 / 竞争程度三张指标卡；行情滚动条按推荐岗位高亮同岗位行 |
+| 站内 AI 助手 | 右下角悬浮球（372×540 抽屉），接扣子智能体；支持点击页面其他区域 / Esc 自动关闭，`?assistant=1` 可自动展开 |
+
+> 图表统一用 echarts 模块化引入（`echarts/core` + 单图表 + 单组件），避免整包引入把 chunk 撑到 1MB 以上。
+
+演示截图见 `docs/screenshots/`（脱敏后保留 5 张：`2-ai-match.png`、`3-ai-interview.png`、`4-ai-dashboard.png`、`5-ai-career.png`、`links_realtime.png`；含联系方式的截图已移除）。
+
+## 八、扩展模块（非 AI 功能页）
+
+| 页面 / 能力 | 路由 | 说明 |
+|---|---|---|
+| 投递追踪 | `/app-track` | 6 列看板（待投递 / 已投递 / 一面 / 二面 / Offer / 已挂），HTML5 原生拖拽换列；顶部 4 张统计卡（累计投递 / Offer 转化率 / 在面场次 / 已挂）；渠道分布 chips + 全量表格视图（操作列吸附右侧）；弹窗可关联简历、填渠道薪资日期备注 |
+| JD 库 | `/jd-library` | 左列表 + 右编辑器；搜索、复制正文、「去岗位匹配」/「去模拟面试」带 JD 跳转 |
+| 技能缺口 | `/skill-gap` | 聚合所有岗位匹配的 `gap_points`，按文本归一化去重后计数；勾选即持久化（`jb_skill_gap`），按高频/重复/偶发分级 |
+
+新增表（DDL 已追加进 `sql/01-schema.sql`）：
+
+| 表 | 关键字段 |
+|---|---|
+| `jb_jd_library` | title / company / tags / content / create_time / update_time，`idx_title` |
+| `jb_application` | resume_id / resume_name / company / job_title / stage / channel / salary / apply_date / note，`idx_stage`、`idx_company` |
+| `jb_skill_gap` | name（唯一键）/ done / update_time |
+
+新增接口：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/jd/list?keyword=` | JD 模板列表（标题/公司/正文内存过滤） |
+| GET / POST | `/api/jd/{id}`、`/api/jd/save` | 详情 / 新增 |
+| PUT / DELETE | `/api/jd/{id}` | 修改 / 删除 |
+| GET | `/api/application/list?stage=` | 投递列表（可按阶段过滤） |
+| GET | `/api/application/stats` | total / stages[] / offerRate / channels[] |
+| GET / POST | `/api/application/{id}`、`/api/application/save` | 详情 / 新增 |
+| PUT | `/api/application/{id}`、`/api/application/{id}/stage?stage=` | 修改 / 拖拽换阶段 |
+| DELETE | `/api/application/{id}` | 删除 |
+| GET | `/api/skill/gaps` | total / doneCount / pendingCount / items[{name,count,done,from}] |
+| POST | `/api/skill/toggle` | `{name, done}` 勾选持久化（`on duplicate key update`） |
+
+删除联动：删除简历时除原有匹配/面试/职业规划解绑外，新增投递记录 `resume_id` 置空（保留简历名快照，前端标注「简历已删」）。
+
+导航改造：主菜单 5 个 AI 页 + 「更多工具」二级菜单收纳三个非 AI 页；1080px 以下收缩字号间距并隐藏副标题。
+
+## 九、简历模块增强（预览确认 / 在线编辑 / 导出）
+
+| 能力 | 说明 |
+|---|---|
+| 解析结果先预览 | `POST /api/resume/upload?preview=true`（默认）只解析不入库，返回 `parsed[]`；页面渲染成可编辑表单，逐项核对/改错别字后点「确认入库」 |
+| 确认入库 | `POST /api/resume/save`，接收预览页里改好的数组，逐条入库并回填 id |
+| 丢弃 | 前端「丢弃本次结果」直接清空预览，不动数据库 |
+| 在线编辑 | 简历库「操作」列新增「编辑」，弹窗改姓名/联系方式/邮箱/教育/经历/优势，`PUT /api/resume/{id}` 只更新六个结构化字段，`file_url`、`create_time` 不变 |
+| 导出纯文本 | 「导出 → 复制纯文本」，六段式模板，走 `navigator.clipboard`，失败时降级 `execCommand` |
+| 导出 PDF | 「导出 → 导出 PDF（打印）」，新窗口渲染简历样式页并调 `window.print()`，浏览器「另存为 PDF」即可，不引第三方库 |
+| 简历库列宽 | 去掉「入库时间」列（信息价值低、挤占宽度），技能标签列加宽到 186px，操作列固定 178px，1440 下手表不再横向滚动 |
+
+## 十、匹配页 / 看板页增强
+
+| 改动 | 说明 |
+|---|---|
+| JD 来源复用 | 匹配页 JD 输入上方新增两个下拉：「从 JD 库选择」（读 `/api/jd/list`）与「复用历史 JD」（从 `/api/match/list` 的 `jdText` 去重生成），选中即回填正文并显示「当前：xxx」；另加「管理 JD 库」跳转 |
+| URL 参数回填 | 修掉一个实际断链：JD 库的「去岗位匹配」跳过来时带 `?jd=&title=`，之前页面不读 query 导致 JD 不填；现在 `onMounted` 读取 `jd` / `title` / `resumeId` 并回填 |
+| 硬性条件缺口清单 | 结果区把原来的「差距点」段落式列表升级为整行「硬性条件缺口 · N 项」编号清单（逐条核对），底部提供「去技能缺口清单统一勾选」；原来重复展示的「差距点」小卡片已移除 |
+| 看板卡片下钻 | 四张统计卡可点击：简历库→`/ai-resume`、岗位匹配→`/ai-match`、模拟面试→`/ai-interview`，周报卡提示当前周期；hover 时显示「查看 →」并轻微上浮 |
+| 周报导出 | 周报头部新增「复制 Markdown」「下载 .md」：Markdown 含标题/小结/本周亮点（编号）/下周行动（`- [x]` 反映勾选状态）/风险提示，下载走 Blob + a.download，文件名取周期 |
+| 趋势图过渡 | 柱状图补 `animation: true / animationDuration: 700 / animationEasing: cubicOut / animationDelay`，数据刷新时柱子有生长动画 |
+
+顺带修复（本轮检查发现）：Element Plus 2.14.8 的浅色 `el-tag` 只定义了底色与边框，没有定义文字颜色变量，导致面试历史表「已完成」这类标签文字与底色几乎同色。已在 `global.css` 按 primary/success/warning/danger/info 各补一档可读文字色，并保留原来的 plain 加深规则。
+
+## 十一、数据分析页 / 设置自检页 / 全局细节（v1.7.0）
+
+| 改动 | 说明 |
+|---|---|
+| 数据分析页 `/analytics` | 新增 `GET /api/analytics/summary`：概览卡（简历数 / 匹配次数与均分最高分 / 面试场次与均分 / 可投递率）+ 数据量总览（8 张表行数与占比）+ 匹配分数分档柱图 + 等级分布环图 + 匹配均分走势（双 Y 轴：折线走平均分、柱走次数）+ 面试得分序列（带 80 分参考线）+ 投递阶段漏斗（无数据时显示空态）+ 技能缺口补齐进度与高频缺口 Top 6。全部为后端统计，不调用工作流 |
+| 设置与自检页 `/settings` | 新增 `GET /api/system/info` 与 `/api/system/selfcheck`。页面给出服务版本、库名与 `host:3306/库名`、自检结果（5 项：数据库连接、8 张表可读、扣子 5 个工作流 + PAT、七牛 bucket/域名、站内助手 bot）、扣子工作流 ID 表、各表行数、接口清单（按方法配色的 24 条） |
+| 空态统一 | 抽出 `components/EmptyState.vue`（内联 SVG 插画 + 标题 + 说明 + 可选按钮），替换投递追踪、JD 库、技能缺口、简历库、看板周报等处零散的 `el-empty`；空态按钮直接带动作（新建 JD / 新增投递 / 去匹配 / 回到上传 / 生成本周周报） |
+| 骨架屏统一 | 抽出 `components/TableSkeleton.vue`（灰块流光动画），用于 JD 列表、投递渠道卡、技能缺口列表、简历库、数据分析数据量总览、设置页自检块 |
+| 窄屏导航折叠 | 1180px 以下不再硬挤水平菜单，改为「当前页名 + 菜单按钮」，点开右侧抽屉，抽屉里分「主要功能 / 更多工具」两组并高亮当前页；宽屏逻辑不变 |
+| 页脚数据版本 | 新增 `components/AppFooter.vue`：显示数据版本 `v1.7.0`、最后刷新时间（取 `/api/system/info` 的 serverTime，失败回落本地缓存/本机时间）、以及「设置与自检」入口 |
+| 行情筛选与期望薪资 | 岗位推荐页「近期岗位薪资行情」加城市 / 岗位两个筛选下拉与「我的期望月薪 k」输入；设置期望后每行多出「vs 期望」列（高于期望 Nk / 达到期望 / 差 Nk），筛选后无数据时给出提示而不是空转 |
+
+接口新增（同时暴露 `/x` 与 `/api/x`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/analytics/summary` | 数据分析聚合（overview/scoreBuckets/levelBuckets/matchTrend/interviewPoints/stageFunnel/skill/topGaps/dataDate） |
+| GET | `/api/system/info` | 版本、服务时间、Java/OS、库名与连接串（仅 host:port/库）、表行数、扣子与七牛配置 |
+| GET | `/api/system/selfcheck` | 5 项自检（含耗时 ms）与汇总 passed/failed/allPassed |
+
+自检过程中修掉的问题：`SystemService.dbName()` 原本用 `lastIndexOf('/')`，被 JDBC 参数里 `serverTimezone=Asia/Shanghai` 的斜杠带偏，页面曾把库名显示成 `Shanghai&allowPublicKeyRetrieval=true`；改为先截掉 `?` 后的查询串再取最后一段，并把连接串收敛成 `localhost:3306/suqian2026`。

@@ -1,0 +1,276 @@
+package teach.aistar.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import teach.aistar.config.CozeProperties;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 设置 / 自检页的数据来源：
+ *  - info()：应用与配置概览（版本、库名、各表行数、外部依赖是否配置）
+ *  - selfcheck()：逐项自检（数据库连通、数据表可读、扣子配置、七牛配置、助手配置）
+ * 只读，不做任何写入
+ */
+@Service
+public class SystemService {
+
+    private static final Logger log = LoggerFactory.getLogger(SystemService.class);
+
+    /** 项目版本号，随功能迭代手动递增，和 README 的版本记录保持一致 */
+    public static final String VERSION = "1.7.0";
+
+    private static final List<String> TABLES = List.of(
+            "jb_resume", "jb_job_match", "jb_interview", "jb_weekly_report", "jb_career_plan",
+            "jb_jd_library", "jb_application", "jb_skill_gap"
+    );
+
+    private final JdbcTemplate jdbcTemplate;
+    private final CozeProperties cozeProperties;
+
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
+
+    @Value("${qiniu.bucket}")
+    private String qiniuBucket;
+
+    @Value("${qiniu.domain}")
+    private String qiniuDomain;
+
+    @Value("${qiniu.access-key}")
+    private String qiniuAccessKey;
+
+    public SystemService(JdbcTemplate jdbcTemplate, CozeProperties cozeProperties) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.cozeProperties = cozeProperties;
+    }
+
+    /** 配置与版本概览 */
+    public Map<String, Object> info() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("app", "AI 智能求职工作台");
+        data.put("version", VERSION);
+        data.put("serverTime", LocalDateTime.now().withNano(0).toString());
+        data.put("javaVersion", System.getProperty("java.version"));
+        data.put("os", System.getProperty("os.name") + " " + System.getProperty("os.arch"));
+        data.put("dbUrl", hostAndDb(datasourceUrl));
+        data.put("dbName", dbName(datasourceUrl));
+        data.put("tables", tableCounts());
+        data.put("coze", cozeInfo());
+        data.put("qiniu", qiniuInfo());
+        return data;
+    }
+
+    /** 逐项自检 */
+    public Map<String, Object> selfcheck() {
+        List<Map<String, Object>> items = new ArrayList<>();
+        items.add(checkDatabase());
+        items.add(checkTables());
+        items.add(checkCoze());
+        items.add(checkQiniu());
+        items.add(checkBot());
+
+        int passed = (int) items.stream().filter(i -> (Boolean) i.get("ok")).count();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("version", VERSION);
+        data.put("checkedAt", LocalDateTime.now().withNano(0).toString());
+        data.put("items", items);
+        data.put("total", items.size());
+        data.put("passed", passed);
+        data.put("failed", items.size() - passed);
+        data.put("allPassed", passed == items.size());
+        return data;
+    }
+
+    private Map<String, Object> checkDatabase() {
+        long start = System.currentTimeMillis();
+        Map<String, Object> item = item("database", "数据库连接");
+        try {
+            Integer one = jdbcTemplate.queryForObject("select 1", Integer.class);
+            item.put("ok", one != null && one == 1);
+            item.put("detail", "MySQL 连接正常 · 库 " + dbName(datasourceUrl));
+        } catch (Exception e) {
+            item.put("ok", false);
+            item.put("detail", "连接失败：" + trim(e.getMessage()));
+        }
+        item.put("ms", System.currentTimeMillis() - start);
+        return item;
+    }
+
+    private Map<String, Object> checkTables() {
+        long start = System.currentTimeMillis();
+        Map<String, Object> item = item("tables", "数据表可读");
+        try {
+            Map<String, Object> counts = tableCounts();
+            item.put("ok", true);
+            item.put("detail", counts.size() + " 张表全部可读，共 " + totalRows(counts) + " 行数据");
+            item.put("counts", counts);
+        } catch (Exception e) {
+            item.put("ok", false);
+            item.put("detail", "读取失败：" + trim(e.getMessage()));
+        }
+        item.put("ms", System.currentTimeMillis() - start);
+        return item;
+    }
+
+    private Map<String, Object> checkCoze() {
+        Map<String, Object> item = item("coze", "扣子工作流配置");
+        List<String> missing = new ArrayList<>();
+        if (isBlank(cozeProperties.getToken())) {
+            missing.add("token");
+        }
+        if (isBlank(cozeProperties.getWorkFlowResumeId())) {
+            missing.add("W1 简历解析");
+        }
+        if (isBlank(cozeProperties.getWorkFlowMatchId())) {
+            missing.add("W2 岗位匹配");
+        }
+        if (isBlank(cozeProperties.getWorkFlowInterviewId())) {
+            missing.add("W3 模拟面试");
+        }
+        if (isBlank(cozeProperties.getWorkFlowReportId())) {
+            missing.add("W4 求职周报");
+        }
+        if (isBlank(cozeProperties.getWorkFlowCareerId())) {
+            missing.add("W5 岗位推荐");
+        }
+        item.put("ok", missing.isEmpty());
+        item.put("detail", missing.isEmpty()
+                ? "5 个工作流 id + PAT 均已配置"
+                : "缺少配置：" + String.join("、", missing));
+        return item;
+    }
+
+    private Map<String, Object> checkQiniu() {
+        Map<String, Object> item = item("qiniu", "七牛云存储配置");
+        List<String> missing = new ArrayList<>();
+        if (isBlank(qiniuAccessKey)) {
+            missing.add("access-key");
+        }
+        if (isBlank(qiniuBucket)) {
+            missing.add("bucket");
+        }
+        if (isBlank(qiniuDomain)) {
+            missing.add("domain");
+        }
+        item.put("ok", missing.isEmpty());
+        item.put("detail", missing.isEmpty()
+                ? "bucket " + qiniuBucket + " · 域名 " + qiniuDomain
+                : "缺少配置：" + String.join("、", missing));
+        return item;
+    }
+
+    private Map<String, Object> checkBot() {
+        Map<String, Object> item = item("bot", "站内 AI 助手");
+        item.put("ok", !isBlank(cozeProperties.getBotId()));
+        item.put("detail", isBlank(cozeProperties.getBotId())
+                ? "未配置 bot-id，悬浮助手会隐藏"
+                : "bot " + cozeProperties.getBotId() + " · user " + cozeProperties.getUserId());
+        return item;
+    }
+
+    private Map<String, Object> tableCounts() {
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (String table : TABLES) {
+            counts.put(table, jdbcTemplate.queryForObject("select count(*) from " + table, Integer.class));
+        }
+        return counts;
+    }
+
+    private int totalRows(Map<String, Object> counts) {
+        int total = 0;
+        for (Object value : counts.values()) {
+            total += value == null ? 0 : ((Number) value).intValue();
+        }
+        return total;
+    }
+
+    private Map<String, Object> item(String key, String name) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("key", key);
+        item.put("name", name);
+        item.put("ok", false);
+        item.put("detail", "");
+        item.put("ms", 0);
+        return item;
+    }
+
+    private Map<String, Object> cozeInfo() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("baseUrl", cozeProperties.getBaseUrl());
+        map.put("tokenConfigured", !isBlank(cozeProperties.getToken()));
+        map.put("botConfigured", !isBlank(cozeProperties.getBotId()));
+        map.put("workflows", List.of(
+                workflow("W1", "简历解析", cozeProperties.getWorkFlowResumeId()),
+                workflow("W2", "岗位匹配", cozeProperties.getWorkFlowMatchId()),
+                workflow("W3", "模拟面试", cozeProperties.getWorkFlowInterviewId()),
+                workflow("W4", "求职周报", cozeProperties.getWorkFlowReportId()),
+                workflow("W5", "岗位推荐", cozeProperties.getWorkFlowCareerId())
+        ));
+        return map;
+    }
+
+    private Map<String, Object> workflow(String code, String name, String id) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("code", code);
+        map.put("name", name);
+        map.put("id", isBlank(id) ? "" : id);
+        return map;
+    }
+
+    private Map<String, Object> qiniuInfo() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("bucket", qiniuBucket);
+        map.put("domain", qiniuDomain);
+        map.put("configured", !isBlank(qiniuAccessKey) && !isBlank(qiniuBucket) && !isBlank(qiniuDomain));
+        return map;
+    }
+
+    private String dbName(String url) {
+        if (url == null) {
+            return "";
+        }
+        // 先砍掉查询串，否则 serverTimezone=Asia/Shanghai 里的斜杠会被误当成分隔符
+        String base = url;
+        int question = base.indexOf('?');
+        if (question >= 0) {
+            base = base.substring(0, question);
+        }
+        int slash = base.lastIndexOf('/');
+        return slash < 0 ? base : base.substring(slash + 1);
+    }
+
+    /** 只暴露 host:端口/库名，账号密码与一堆参数不往页面带 */
+    private String hostAndDb(String url) {
+        if (url == null) {
+            return "";
+        }
+        String hostPart = "";
+        int scheme = url.indexOf("//");
+        if (scheme >= 0) {
+            int slash = url.indexOf('/', scheme + 2);
+            if (slash > 0) {
+                hostPart = url.substring(scheme + 2, slash);
+            }
+        }
+        return hostPart + "/" + dbName(url);
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private String trim(String msg) {
+        if (msg == null) {
+            return "未知错误";
+        }
+        return msg.length() > 120 ? msg.substring(0, 120) + "..." : msg;
+    }
+}

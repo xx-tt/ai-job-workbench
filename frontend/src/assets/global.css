@@ -1,0 +1,145 @@
+:root {
+  --brand: #1668dc;
+  --brand-dark: #0f3f92;
+  --ink: #1f2733;
+  --muted: #6b7785;
+  --line: #e4e9f0;
+  --bg: #f5f7fb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.page-head h2 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  letter-spacing: 0.5px;
+}
+
+.page-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  max-width: 760px;
+}
+
+.card-gap {
+  margin-top: 18px;
+}
+
+.raw-json {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  background: #f7f9fc;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.soft-tip {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Element Plus 2.14 的浅色标签只设了底色/边框，没有设文字色（--el-tag-text-color 未定义），
+   导致「已完成」这类浅色标签文字和底色几乎同色。这里按类型补一档可读的文字色。 */
+.el-tag:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #2b3a4d;
+}
+
+.el-tag--primary:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #1668dc;
+}
+
+.el-tag--success:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #1a7a4f;
+}
+
+.el-tag--warning:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #8a5d00;
+}
+
+.el-tag--danger:not(.el-tag--plain):not(.el-tag--dark),
+.el-tag--error:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #b23b3b;
+}
+
+.el-tag--info:not(.el-tag--plain):not(.el-tag--dark) {
+  color: #4a5a70;
+}
+
+/* Element Plus 的 plain 标签默认颜色过浅，统一加深一档，保证在浅色卡片上可读 */
+.el-tag {
+  font-weight: 500;
+}
+
+.el-tag.is-plain,
+.el-tag.el-tag--plain {
+  border-color: #cfdaea;
+  color: #2b3a4d;
+  background-color: #f7fafd;
+}
+
+.el-tag--info.is-plain,
+.el-tag.el-tag--info.el-tag--plain {
+  border-color: #d7dfe9;
+  color: #55637a;
+  background-color: #f6f8fb;
+}
+
+.el-tag--success.is-plain,
+.el-tag.el-tag--success.el-tag--plain {
+  border-color: #bfe0cf;
+  color: #1a7a4f;
+  background-color: #f2faf6;
+}
+
+.el-tag--warning.is-plain,
+.el-tag.el-tag--warning.el-tag--plain {
+  border-color: #ecd6a8;
+  color: #9a6a00;
+  background-color: #fdf8ec;
+}
+
+.el-tag--danger.is-plain,
+.el-tag.el-tag--danger.el-tag--plain {
+  border-color: #efc7c7;
+  color: #b23b3b;
+  background-color: #fdf3f3;
+}
+
