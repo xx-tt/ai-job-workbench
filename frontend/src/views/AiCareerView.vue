@@ -251,11 +251,14 @@
       <template #header>
         <div class="card-head">
           <span>推荐历史</span>
-          <span class="soft-tip">共 {{ history.length }} 条</span>
+          <span class="soft-tip">
+            共 {{ history.length }} 条
+            <template v-if="history.length > 8">· 滚动查看全部</template>
+          </span>
         </div>
       </template>
 
-      <el-table v-loading="historyLoading" :data="history" border stripe size="small">
+      <el-table v-loading="historyLoading" :data="history" border stripe size="small" class="history-table" max-height="360">
         <el-table-column type="index" label="序号" width="64" align="center" />
         <el-table-column label="简历" width="140">
           <template #default="{ row }">
@@ -650,6 +653,17 @@ onMounted(() => {
   justify-content: space-between;
   font-weight: 600;
   gap: 12px;
+}
+
+/* 推荐历史只露出一屏，剩余记录走表格内部滚轮，不把整页撑长 */
+.history-table :deep(.el-scrollbar__bar.is-vertical) {
+  display: block !important;
+}
+.history-table :deep(.el-scrollbar__thumb) {
+  opacity: 0.55;
+}
+.history-table :deep(.el-scrollbar__thumb:hover) {
+  opacity: 0.8;
 }
 
 .field-label {
