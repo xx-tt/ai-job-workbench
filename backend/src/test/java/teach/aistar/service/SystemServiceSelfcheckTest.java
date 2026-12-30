@@ -104,6 +104,25 @@ class SystemServiceSelfcheckTest {
     }
 
     @Test
+    void optionalQiniuFailureShouldOnlyCountAsWarning() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CozeApiClient client = mock(CozeApiClient.class);
+        JSONObject data = new JSONObject();
+        data.put("items", new JSONArray());
+        JSONObject resp = new JSONObject();
+        resp.put("data", data);
+        when(client.get(anyString(), any(Duration.class))).thenReturn(resp);
+        SystemService service = build(jdbc, client, props());
+
+        Map<String, Object> result = service.selfcheck();
+
+        assertEquals(true, result.get("allPassed"), "仅可选提示时不应判整体失败");
+        assertEquals(0, result.get("failed"));
+        assertEquals(5, result.get("total"), "计入通过率的只应是 5 个必检项");
+        assertEquals(1, result.get("warnings"));
+    }
+
+    @Test
     void deadQiniuDomainShouldFailEvenIfConfigPresent() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         CozeProperties props = props();
@@ -116,6 +135,7 @@ class SystemServiceSelfcheckTest {
 
         Map<String, Object> qiniu = item(result, "qiniu");
         assertEquals(false, qiniu.get("ok"), "域名连不上就不能报绿");
+        assertEquals(true, qiniu.get("optional"), "七牛是可选项，只算提示");
         assertTrue(String.valueOf(qiniu.get("detail")).contains("域名不可达"));
     }
 }

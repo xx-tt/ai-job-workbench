@@ -97,15 +97,23 @@ public class SystemService {
         items.add(checkQiniu());
         items.add(checkBot(probe));
 
-        int passed = (int) items.stream().filter(i -> (Boolean) i.get("ok")).count();
+        // 只有必检项计入 passed / allPassed；可选留存类（如七牛）失败只算提示，不把整页判红
+        List<Map<String, Object>> required = items.stream()
+                .filter(i -> !Boolean.TRUE.equals(i.get("optional")))
+                .toList();
+        int passed = (int) required.stream().filter(i -> Boolean.TRUE.equals(i.get("ok"))).count();
+        int warnings = (int) items.stream()
+                .filter(i -> Boolean.TRUE.equals(i.get("optional")) && !Boolean.TRUE.equals(i.get("ok")))
+                .count();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("version", VERSION);
         data.put("checkedAt", LocalDateTime.now().withNano(0).toString());
         data.put("items", items);
-        data.put("total", items.size());
+        data.put("total", required.size());
         data.put("passed", passed);
-        data.put("failed", items.size() - passed);
-        data.put("allPassed", passed == items.size());
+        data.put("failed", required.size() - passed);
+        data.put("warnings", warnings);
+        data.put("allPassed", passed == required.size());
         return data;
     }
 
@@ -276,6 +284,7 @@ public class SystemService {
     private Map<String, Object> checkQiniu() {
         long start = System.currentTimeMillis();
         Map<String, Object> item = item("qiniu", "七牛云存储（可选留存）");
+        item.put("optional", true);
         List<String> missing = new ArrayList<>();
         if (isBlank(qiniuAccessKey)) {
             missing.add("access-key");
@@ -410,6 +419,7 @@ public class SystemService {
         item.put("name", name);
         item.put("ok", false);
         item.put("detail", "");
+        item.put("optional", false);
         item.put("ms", 0);
         return item;
     }

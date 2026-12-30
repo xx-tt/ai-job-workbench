@@ -48,8 +48,11 @@
       </template>
       <TableSkeleton v-if="checking && !check.items?.length" :rows="4" :cols="4" />
       <div v-else class="check-list">
-        <div v-for="item in check.items || []" :key="item.key" class="check-item" :class="{ bad: !item.ok }">
-          <span class="check-dot" :class="item.ok ? 'ok' : 'bad'">{{ item.ok ? '✓' : '!' }}</span>
+        <div v-for="item in check.items || []" :key="item.key" class="check-item"
+             :class="{ bad: !item.ok && !item.optional, warn: !item.ok && item.optional }">
+          <span class="check-dot" :class="item.ok ? 'ok' : (item.optional ? 'warn' : 'bad')">
+            {{ item.ok ? '✓' : (item.optional ? 'i' : '!') }}
+          </span>
           <div class="check-main">
             <div class="check-name">{{ item.name }}</div>
             <div class="check-detail">{{ item.detail }}</div>
@@ -205,7 +208,8 @@ const runCheck = async () => {
     }
     check.value = res.data || {}
     if (res.data?.allPassed) {
-      ElMessage.success('自检全部通过')
+      const w = res.data?.warnings ?? 0
+      ElMessage.success(w ? `必检项全部通过（另有 ${w} 项可选提示）` : '自检全部通过')
     } else {
       ElMessage.warning(`有 ${res.data?.failed ?? 0} 项需要处理`)
     }
@@ -327,6 +331,11 @@ onMounted(async () => {
   background: #fdf7f6;
 }
 
+.check-item.warn {
+  border-color: #f6e6c8;
+  background: #fdfaf3;
+}
+
 .check-dot {
   width: 22px;
   height: 22px;
@@ -343,6 +352,10 @@ onMounted(async () => {
 
 .check-dot.bad {
   background: #c0392b;
+}
+
+.check-dot.warn {
+  background: #b7791f;
 }
 
 .check-main {

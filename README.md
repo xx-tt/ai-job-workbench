@@ -312,6 +312,6 @@ ai_job_workbench/
 
 - `coze`：先校验 5 个工作流 id + token，再用 `GET /v1/workspaces`（8 秒超时）真实鉴权，失败时带出错误码与修复建议；
 - `bot`：bot-id 配置 + 复用同一次 PAT 探针 + 读取 `jb_llm_call_log` 最近一条助手调用，证明「配了且调通过」；
-- `qiniu`：配置齐全后再对域名发一次 HEAD（3 秒超时），测试域名被回收会如实变红并说明「解析已走扣子 file_id，此项不影响使用」；
+- `qiniu`：配置齐全后再对域名发一次 HEAD（3 秒超时），测试域名被回收会如实标为异常并说明「解析已走扣子 file_id，此项不影响使用」；该项标记为 `optional`，只计入 `warnings`，不影响 `allPassed`（前端显示为黄色提示而非红色失败）；
 - `tables`：自检改为实时 `count(*)`，不再复用 30 秒缓存的 `tableCounts()`；
 - 新增 `SystemServiceSelfcheckTest`（3 个用例：PAT 失效必红、PAT 有效带出空间数与最近调用、域名不可达必红），单测合计 32 个。
