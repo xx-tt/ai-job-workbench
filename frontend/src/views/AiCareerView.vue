@@ -130,7 +130,7 @@
         <el-empty
           v-else
           :image-size="70"
-          description="本次工作流没有返回岗位链接：确认 W5 搜索节点能搜到结果后重新生成"
+          description="本次未检索到符合条件的岗位详情页；推荐岗位、就业预测与薪资参考不受影响"
         />
       </el-card>
 
@@ -502,7 +502,7 @@ const generate = async () => {
     applyPlan(res.data?.plan || {})
     if (!jobLinks.value.length) {
       messageType.value = 'warning'
-      message.value = '推荐已生成，但本次搜索没返回岗位链接，可再点一次「AI 生成岗位推荐」'
+      message.value = '推荐与预测已生成，本次未检索到符合条件的岗位详情页，链接列表为空'
       ElMessage.warning(message.value)
     } else {
       messageType.value = 'success'
