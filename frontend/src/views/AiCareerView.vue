@@ -130,7 +130,7 @@
         <el-empty
           v-else
           :image-size="70"
-          description="本次未检索到符合条件的岗位详情页；推荐岗位、就业预测与薪资参考不受影响"
+          description="本次未检索到可用的岗位链接；推荐岗位、就业预测与薪资参考不受影响"
         />
       </el-card>
 
@@ -502,7 +502,7 @@ const generate = async () => {
     applyPlan(res.data?.plan || {})
     if (!jobLinks.value.length) {
       messageType.value = 'warning'
-      message.value = '推荐与预测已生成，本次未检索到符合条件的岗位详情页，链接列表为空'
+      message.value = '推荐与预测已生成，本次未检索到可用的岗位链接'
       ElMessage.warning(message.value)
     } else {
       messageType.value = 'success'
