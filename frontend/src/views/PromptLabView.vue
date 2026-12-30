@@ -1,23 +1,14 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>Prompt 评测台</h2>
-        <p>
-          把 Prompt 里的「纯 JSON、字段一致、数组非空、不编造、第一人称」软约束转成可量化的字段合规率与回归用例，
-          支持样例离线评测与真实工作流在线评测两种模式。
-        </p>
-      </div>
-      <div class="head-right">
-        <el-select v-model="scene" size="small" clearable placeholder="全部场景" style="width: 120px">
-          <el-option v-for="s in scenes" :key="s" :label="s" :value="s" />
-        </el-select>
-        <el-select v-model="mode" size="small" style="width: 148px">
-          <el-option label="样例回归（离线）" value="sample" />
-          <el-option label="真实工作流（在线）" value="live" />
-        </el-select>
-        <el-button type="primary" size="small" :loading="evaluating" @click="runEval">运行评测</el-button>
-      </div>
+  <div class="pane">
+    <div class="pane-bar">
+      <el-select v-model="scene" size="small" clearable placeholder="全部场景" style="width: 120px">
+        <el-option v-for="s in scenes" :key="s" :label="s" :value="s" />
+      </el-select>
+      <el-select v-model="mode" size="small" style="width: 148px">
+        <el-option label="样例回归（离线）" value="sample" />
+        <el-option label="真实工作流（在线）" value="live" />
+      </el-select>
+      <el-button type="primary" size="small" :loading="evaluating" @click="runEval">运行评测</el-button>
     </div>
 
     <el-row :gutter="14">

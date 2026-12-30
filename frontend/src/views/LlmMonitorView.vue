@@ -1,17 +1,8 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 调用监控</h2>
-        <p>
-          每次扣子工作流与智能体对话的耗时、成败、退避重试与错误码统一审计；
-          数据库不可用时自动回退到进程内环形缓冲，保证「可观测性」本身不成为单点。
-        </p>
-      </div>
-      <div class="head-right">
-        <span class="soft-tip">缓存命中率 {{ cache.hitRate ?? 0 }}% · {{ cache.entries ?? 0 }} 项</span>
-        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
-      </div>
+  <div class="pane">
+    <div class="pane-bar">
+      <span class="soft-tip">缓存命中率 {{ cache.hitRate ?? 0 }}% · {{ cache.entries ?? 0 }} 项</span>
+      <el-button size="small" :loading="loading" @click="load">刷新</el-button>
     </div>
 
     <el-row :gutter="14">

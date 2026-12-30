@@ -1,26 +1,8 @@
-﻿<template>
-  <footer class="app-footer">
-    <div class="footer-inner">
-      <span class="foot-item">
-        <strong>数据版本</strong> v{{ version }}
-      </span>
-      <span class="foot-sep">·</span>
-      <span class="foot-item">
-        <strong>最后刷新</strong> {{ lastRefresh || '—' }}
-      </span>
-      <span class="foot-sep">·</span>
-      <span class="foot-item muted">AI 智能求职工作台 · 课程项目</span>
-      <router-link to="/settings" class="foot-link">设置与自检</router-link>
-    </div>
-  </footer>
-</template>
-
-<script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+﻿<script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import http from '@/http'
+import { scrollToSection } from '@/utils/handoff'
 
-const route = useRoute()
 const version = ref('—')
 const lastRefresh = ref('')
 
@@ -57,19 +39,35 @@ const loadMeta = async () => {
 }
 
 onMounted(loadMeta)
-watch(() => route.fullPath, loadMeta)
 </script>
+
+<template>
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <span class="foot-item">
+        <strong>数据版本</strong> v{{ version }}
+      </span>
+      <span class="foot-sep">·</span>
+      <span class="foot-item">
+        <strong>最后刷新</strong> {{ lastRefresh || '—' }}
+      </span>
+      <span class="foot-sep">·</span>
+      <span class="foot-item muted">AI 智能求职工作台 · 课程项目</span>
+      <a class="foot-link" href="#settings" @click.prevent="scrollToSection('settings')">系统自检</a>
+    </div>
+  </footer>
+</template>
 
 <style scoped>
 .app-footer {
   border-top: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface);
 }
 
 .footer-inner {
-  max-width: 1180px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 14px 20px;
+  padding: 14px 30px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -95,5 +93,22 @@ watch(() => route.fullPath, loadMeta)
   margin-left: auto;
   color: var(--brand);
   text-decoration: none;
+  cursor: pointer;
+}
+
+.foot-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1080px) {
+  .footer-inner {
+    padding: 14px 22px;
+  }
+}
+
+@media (max-width: 720px) {
+  .footer-inner {
+    padding: 14px 16px;
+  }
 }
 </style>

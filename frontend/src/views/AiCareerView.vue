@@ -1,16 +1,5 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 岗位推荐</h2>
-        <p>选一份已入库简历，AI 推荐匹配岗位，并给出就业趋势与薪资区间预测。</p>
-      </div>
-      <span
-        class="wf-tag"
-        title="链路：选简历 → 扣子「岗位推荐」工作流（入参 resume_text）→ 回传 recommend_jobs / outlook / salary → 入库"
-      >工作流 W5</span>
-    </div>
-
+  <div class="pane">
     <el-card shadow="never">
       <el-row :gutter="18">
         <el-col :span="9">

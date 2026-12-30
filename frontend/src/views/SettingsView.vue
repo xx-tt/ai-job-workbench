@@ -1,16 +1,10 @@
 ﻿<template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>设置与自检</h2>
-        <p>一眼看清当前的运行环境、外部依赖配置情况和接口清单，出问题先在这里自检。</p>
-      </div>
-      <div class="head-right">
-        <span class="soft-tip">版本 v{{ info.version || '—' }}</span>
-        <el-button size="small" type="primary" :loading="checking" @click="runCheck">
-          {{ checking ? '检查中...' : '重新自检' }}
-        </el-button>
-      </div>
+  <div class="pane">
+    <div class="pane-bar">
+      <span class="soft-tip">版本 v{{ info.version || '—' }}</span>
+      <el-button size="small" type="primary" :loading="checking" @click="runCheck()">
+        {{ checking ? '检查中...' : '重新自检' }}
+      </el-button>
     </div>
 
     <el-row :gutter="14">
@@ -198,7 +192,7 @@ const shorten = (value?: string) => {
   return value.replace('T', ' ')
 }
 
-const runCheck = async () => {
+const runCheck = async (silent = false) => {
   checking.value = true
   try {
     const res: any = await http.get('/system/selfcheck')
@@ -208,6 +202,8 @@ const runCheck = async () => {
     }
     check.value = res.data || {}
     if (res.data?.allPassed) {
+      // 单页模式下每个区块一进页面就会挂载：静默自检不弹成功提示，只有手动点「重新自检」才提示
+      if (silent) return
       const w = res.data?.warnings ?? 0
       ElMessage.success(w ? `必检项全部通过（另有 ${w} 项可选提示）` : '自检全部通过')
     } else {
@@ -248,7 +244,7 @@ const loadInfo = async () => {
 
 onMounted(async () => {
   await loadInfo()
-  await runCheck()
+  await runCheck(true)
 })
 </script>
 

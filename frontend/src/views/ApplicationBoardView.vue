@@ -1,14 +1,8 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>投递追踪</h2>
-        <p>把投递、面试、Offer 的进展放在一屏看板里，拖拽卡片即可换阶段。</p>
-      </div>
-      <div class="head-actions">
-        <el-button @click="loadAll">刷新</el-button>
-        <el-button type="primary" @click="openEditor()">新增投递</el-button>
-      </div>
+  <div class="pane">
+    <div class="pane-bar">
+      <el-button size="small" @click="loadAll">刷新</el-button>
+      <el-button type="primary" size="small" @click="openEditor()">新增投递</el-button>
     </div>
 
     <el-row :gutter="16" class="stat-row">

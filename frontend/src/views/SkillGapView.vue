@@ -1,11 +1,7 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>技能缺口清单</h2>
-        <p>汇总历次岗位匹配里 AI 指出的差距点，去重后按出现次数排序，勾掉已经补上的。</p>
-      </div>
-      <el-button @click="load">刷新</el-button>
+  <div class="pane">
+    <div class="pane-bar">
+      <el-button size="small" @click="load">刷新</el-button>
     </div>
 
     <el-row :gutter="16" class="stat-row">
@@ -51,7 +47,12 @@
       />
 
       <div v-else class="gap-list">
-        <div v-for="item in items" :key="item.name" class="gap-item" :class="{ done: item.done }">
+        <div
+          v-for="item in visibleItems"
+          :key="item.name"
+          class="gap-item"
+          :class="{ done: item.done }"
+        >
           <el-checkbox :model-value="item.done" @change="toggle(item)" />
           <div class="gap-main">
             <div class="gap-name">{{ item.name }}</div>
@@ -64,6 +65,12 @@
             {{ item.count >= 3 ? '高频' : item.count === 2 ? '重复' : '偶发' }}
           </span>
         </div>
+
+        <div v-if="items.length > COLLAPSED_SIZE" class="gap-more">
+          <el-button link type="primary" size="small" @click="expanded = !expanded">
+            {{ expanded ? '收起，只看高优先级的几条' : `展开剩余 ${items.length - COLLAPSED_SIZE} 项` }}
+          </el-button>
+        </div>
       </div>
     </el-card>
   </div>
@@ -72,7 +79,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRouter } from 'vue-router'
+import { scrollToSection } from '@/utils/handoff'
 import http from '@/http'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -87,10 +94,16 @@ interface GapItem {
 const loading = ref(false)
 const data = ref<any>({})
 const items = computed<GapItem[]>(() => data.value.items || [])
-const router = useRouter()
 
-/** 空态按钮：直接跳到匹配页 */
-const goMatch = () => router.push('/ai-match')
+/** 缺口动辄几十条，默认只展示前几条，其余折叠，避免把单页拉得过长 */
+const COLLAPSED_SIZE = 6
+const expanded = ref(false)
+const visibleItems = computed(() =>
+  expanded.value ? items.value : items.value.slice(0, COLLAPSED_SIZE),
+)
+
+/** 空态按钮：滚回上面的岗位匹配区块 */
+const goMatch = () => scrollToSection('match')
 
 const progress = computed(() => {
   const total = data.value.total || 0
@@ -250,5 +263,11 @@ onMounted(load)
   background: #fdf8ec;
   border-color: #f0dfb9;
   color: #9a6a00;
+}
+
+.gap-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
 }
 </style>

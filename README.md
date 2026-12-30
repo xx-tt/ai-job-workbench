@@ -2,24 +2,21 @@
 
 > 课程项目｜夏天祥｜Spring Boot 4.1.2 + Vue3 + Element Plus + 扣子(Coze) AI 工作流｜**v2.0.0**（新增 Prompt 评测台、LLM 调用监控、SSE 流式助手与 CI）
 
-四个界面全部带 AI 能力，标题统一加「AI」：
+前端是**单页长滚动工作台**：11 个区块在 `/` 一页内自上而下排开，左侧固定导航按锚点定位（`/#resume`、`/#match` …），旧路径（`/ai-resume` 等）自动重定向到对应锚点。5 条扣子工作流仍是能力底座：
 
-| 页面 | 路由 | AI 工作流 | 做什么 |
+| 区块 | 锚点 | AI 工作流 | 做什么 |
 |---|---|---|---|
-| AI 简历解析 | `/ai-resume` | W1 简历解析 | 上传 PDF → 七牛云 → 扣子解析 → 六字段入库 |
-| AI 岗位匹配 | `/ai-match` | W2 岗位匹配 | 简历 + JD → 匹配度 / 命中点 / 差距点 / 补强建议 |
-| AI 模拟面试 | `/ai-interview` | W3 模拟面试 | `stage=generate` 出题，`stage=score` 逐题评分 |
-| AI 求职看板 | `/ai-dashboard` | W4 求职周报 | 统计聚合 + AI 周报（总结/亮点/待办/风险） |
+| 简历解析 | `/#resume` | W1 简历解析 | 上传 PDF → 扣子文件服务换 `file_id` → 解析 → 六字段入库 |
+| 岗位匹配 | `/#match` | W2 岗位匹配 | 简历 + JD → 匹配度 / 命中点 / 差距点 / 补强建议 |
+| 模拟面试 | `/#interview` | W3 模拟面试 | `stage=generate` 出题，`stage=score` 逐题评分 |
+| 求职周报 | `/#dashboard` | W4 求职周报 | 统计聚合 + AI 周报（总结/亮点/待办/风险） |
+| 岗位推荐 | `/#career` | W5 岗位推荐 | 简历 → 推荐方向 / 就业趋势 / 薪资区间 |
+
+其余区块：技能缺口 `/#skill-gap`、JD 模板库 `/#jd-library`、投递追踪 `/#app-track`、数据洞察 `/#analytics`、AI 工程化 `/#ops`（Prompt 评测台 + 调用监控）、系统自检 `/#settings`。
 
 ## 页面预览
 
-| AI 岗位匹配 | AI 模拟面试 | AI 求职看板 |
-|---|---|---|
-| ![AI 岗位匹配](docs/screenshots/2-ai-match.png) | ![AI 模拟面试](docs/screenshots/3-ai-interview.png) | ![AI 求职看板](docs/screenshots/4-ai-dashboard.png) |
-
-| AI 岗位推荐 | 真实岗位链接 |
-|---|---|
-| ![AI 岗位推荐](docs/screenshots/5-ai-career.png) | ![真实岗位链接](docs/screenshots/links_realtime.png) |
+> 界面已改版为单页长滚动工作台（浅色专业风），旧的多页截图（对应已下线的 `/ai-match` 等路由）不再代表当前界面，新截图待重拍后补回。
 
 > 仓库已脱敏：密钥留空、联系方式与含手机号的截图已移除。本地运行前请按 [GITHUB_UPLOAD.md](GITHUB_UPLOAD.md) 配置自己的密钥与扣子工作流 ID。
 
@@ -29,8 +26,8 @@
 |---|---|
 | 后端 | Spring Boot 4.1.2（`starter-webmvc`）+ MyBatis 4.1.0 + MySQL 8.0，端口 **8081** |
 | AI | Coze OpenAPI REST 直连（PAT + 新版 `app_id` / `workflow_version` 兼容 + 错误码诊断；保留 coze-api 0.4.2 SDK） |
-| 存储 | 七牛云 qiniu-java-sdk 7.2.28（华南区域，测试域名 http） |
-| 前端 | Vue 3.5 + TypeScript + Vite 8 + Element Plus 2.14 + vue-router 5 + pinia 4 + axios，端口 **5173** |
+| 存储 | 扣子文件服务（`/v1/files/upload` 换 `file_id` 直传）；七牛云 qiniu-java-sdk 7.2.28 仅作可选留存，域名失效自动跳过 |
+| 前端 | Vue 3.5 + TypeScript + Vite 8 + Element Plus 2.14 + vue-router 5 + pinia 4 + axios，端口 **5173**；单页长滚动工作台（左侧锚点导航 + 滚动高亮） |
 | 数据库 | `suqian2026`，表前缀 `jb_` |
 
 ## 二、目录
@@ -315,3 +312,19 @@ ai_job_workbench/
 - `qiniu`：配置齐全后再对域名发一次 HEAD（3 秒超时），测试域名被回收会如实标为异常并说明「解析已走扣子 file_id，此项不影响使用」；该项标记为 `optional`，只计入 `warnings`，不影响 `allPassed`（前端显示为黄色提示而非红色失败）；
 - `tables`：自检改为实时 `count(*)`，不再复用 30 秒缓存的 `tableCounts()`；
 - 新增 `SystemServiceSelfcheckTest`（3 个用例：PAT 失效必红、PAT 有效带出空间数与最近调用、域名不可达必红），单测合计 32 个。
+
+## 十六、v2.4.0 前端改版：单页长滚动工作台
+
+**改动动机**：原来 12 个路由拆成 12 个页面，区块之间来回切、每页都要重新加载，标题区还各自重复；外层导航也只有一排横向菜单，页面与页面之间没有"一条动线"的感觉。
+
+**改法**：
+
+- **单页长滚动**：新增 `views/WorkbenchView.vue` 作为唯一页面，11 个区块按求职动线自上而下排开（简历解析 → 岗位匹配 → 技能缺口 → JD 库 → 岗位推荐 → 模拟面试 → 投递追踪 → 求职周报 → 数据洞察 → AI 工程化 → 系统自检）；原来的 12 个视图组件原样复用，只是去掉各自的 `page-head`，改由 `components/SectionShell.vue` 统一渲染「序号圆点 + 英文小标 + W 标签 + 标题 + 一句话说明 + 下一步」；
+- **首屏**：一句话定位 + 4 个实时 KPI（来自 `/api/analytics/summary`）+ 快捷入口 + 5 条工作流链路卡片（W1~W5 可点击定位）；
+- **导航**：`components/AppRail.vue` 左侧固定侧栏（品牌、区块列表、当前区块高亮、版本号），滚动高亮用 `rAF` 节流的滚动探测；窄屏（≤1080px）换成 `components/AppTopbar.vue` 顶部栏 + 目录抽屉；
+- **旧路由兼容**：`/ai-resume`、`/ai-match` 等 12 条旧路径在 `router/index.ts` 里重定向到 `/#resume`、`/#match` …，旧书签、文档里的链接仍然可用；
+- **跨区块带参**：新增 `utils/handoff.ts`（`scrollToSection` / `sendToMatch` / `sendToInterview`），替代原来的 `?jd=` query 跳转。JD 库「去岗位匹配」、匹配页「用这份 JD 去模拟面试」在同一页内带参滚动 + `watch(seq)` 回填，组件不重挂载；看板卡片下钻、技能缺口空态按钮也改为滚动定位；
+- **视觉**：`assets/global.css` 重写设计令牌（主色 `#165dff`、底色 `#f5f7fa`、卡片 12px 圆角、`--el-*` 变量对齐 Element Plus），统一卡片头/表头/按钮/输入框/标签；窄屏下 `.el-col-*` 自动折行；上传拖拽区收紧留白；删除不再使用的 `Nav.vue`、`HelloWorld.vue`、模板残留 `style.css`；
+- **删减与补强**：数据洞察去掉与首屏重复的 4 张 KPI 卡（保留数据量总览与 6 张图表）；技能缺口默认只展示前 6 条、其余折叠；设置页在页面挂载时静默自检、不再一进页面就弹「自检通过」；助手页面上下文改为当前滚动区块。
+
+**验证**：`vue-tsc` + `npm run build` 通过；桌面 1440 与窄屏 390 逐区块截图核对（首屏、简历、匹配、技能缺口、JD 库、岗位推荐、模拟面试、投递追踪、求职周报、数据洞察、AI 工程化、系统自检）。

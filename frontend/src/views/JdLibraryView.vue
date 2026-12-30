@@ -1,11 +1,7 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>JD 库</h2>
-        <p>把常用岗位 JD 存成模板，匹配和面试直接复用，不用反复粘贴。</p>
-      </div>
-      <el-button type="primary" @click="openEditor()">新建 JD</el-button>
+  <div class="pane">
+    <div class="pane-bar">
+      <el-button type="primary" size="small" @click="openEditor()">新建 JD</el-button>
     </div>
 
     <el-row :gutter="16">
@@ -107,7 +103,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { useRouter } from 'vue-router'
+import { sendToInterview, sendToMatch } from '@/utils/handoff'
 import http from '@/http'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
@@ -121,7 +117,6 @@ interface JdTemplate {
   updateTime?: string
 }
 
-const router = useRouter()
 const loading = ref(false)
 const saving = ref(false)
 const keyword = ref('')
@@ -231,14 +226,14 @@ const copyToClipboard = async () => {
   }
 }
 
-/** 带去匹配页：把 JD 放进 query，匹配页自动填充 */
+/** 带去匹配区块：同一页内带参跳转，匹配输入框自动回填 */
 const useInMatch = () => {
-  router.push({ path: '/ai-match', query: { jd: form.content, title: form.title } })
+  sendToMatch(form.content || '', form.title || '')
 }
 
-/** 带去面试页：同样走 query 预填 */
+/** 带去面试区块：同样带 JD 正文预填 */
 const useInInterview = () => {
-  router.push({ path: '/ai-interview', query: { jd: form.content } })
+  sendToInterview(form.content || '')
 }
 
 onMounted(loadList)

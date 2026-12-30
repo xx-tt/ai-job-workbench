@@ -1,17 +1,5 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 岗位匹配</h2>
-        <p>选简历 + 贴 JD，AI 给出匹配度、命中点、差距点与补强建议。</p>
-      </div>
-      <el-tag
-        type="primary"
-        effect="plain"
-        title="链路：选简历 + JD → 扣子「岗位匹配」工作流（入参 resume_text / jd_text）→ 回传 score / level / hit_points / gap_points / suggestion → 入库"
-      >工作流 W2</el-tag>
-    </div>
-
+  <div class="pane">
     <el-card shadow="never">
       <el-row :gutter="18">
         <el-col :span="8">
@@ -216,9 +204,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { handoff, sendToInterview } from '@/utils/handoff'
 import http from '@/http'
 
 interface Resume {
@@ -260,7 +249,6 @@ const loading = ref(false)
 const loadingResumes = ref(false)
 const result = ref<MatchRecord | null>(null)
 const history = ref<MatchRecord[]>([])
-const router = useRouter()
 const route = useRoute()
 
 /** 历史记录里可以复用的 JD（去掉空串和重复内容） */
@@ -297,15 +285,9 @@ const barColor = (score?: number) => {
   return '#d64545'
 }
 
-/** 带着当前 JD 跳到模拟面试页 */
+/** 带着当前 JD 跳到下方「模拟面试」区块 */
 const goInterview = () => {
-  router.push({
-    path: '/ai-interview',
-    query: {
-      resumeId: String(resumeId.value || ''),
-      jd: (jdText.value || '').slice(0, 3000),
-    },
-  })
+  sendToInterview((jdText.value || '').slice(0, 3000), Number(resumeId.value) || 0)
 }
 
 const currentResume = computed(() => resumes.value.find((r) => r.id === resumeId.value) || null)
@@ -466,6 +448,18 @@ onMounted(() => {
     resumeId.value = Number(resumeFromQuery) || undefined
   }
 })
+
+/** JD 库「去岗位匹配」：同一页内带参跳转，组件不重挂载，靠序号触发回填 */
+watch(
+  () => handoff.match.seq,
+  () => {
+    jdText.value = handoff.match.jd
+    jdTitle.value = handoff.match.title || '来自 JD 库'
+    pickedJdId.value = undefined
+    pickedHistoryId.value = undefined
+    result.value = null
+  },
+)
 </script>
 
 <style scoped>
@@ -492,8 +486,15 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.7;
   color: #3c4757;
-  max-height: 210px;
+  max-height: 240px;
   overflow: auto;
+}
+
+@media (max-width: 760px) {
+  .resume-brief {
+    max-height: none;
+    margin-bottom: 16px;
+  }
 }
 
 .actions {

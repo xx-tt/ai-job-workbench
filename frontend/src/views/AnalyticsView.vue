@@ -1,25 +1,9 @@
 ﻿<template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>数据分析</h2>
-        <p>简历、匹配、面试、投递、技能缺口的全景统计，全部来自本地数据库，不调用工作流。</p>
-      </div>
-      <div class="head-right">
-        <span class="soft-tip">数据截止 {{ dataDate }}</span>
-        <el-button size="small" :loading="loading" @click="load">刷新数据</el-button>
-      </div>
+  <div class="pane">
+    <div class="pane-bar">
+      <span class="soft-tip">数据截止 {{ dataDate }}</span>
+      <el-button size="small" :loading="loading" @click="load">刷新数据</el-button>
     </div>
-
-    <el-row :gutter="14">
-      <el-col :span="6" v-for="card in overviewCards" :key="card.label">
-        <el-card shadow="never" class="ov-card">
-          <div class="ov-value">{{ card.value }}</div>
-          <div class="ov-label">{{ card.label }}</div>
-          <div class="ov-foot">{{ card.foot }}</div>
-        </el-card>
-      </el-col>
-    </el-row>
 
     <el-card shadow="never" class="card-gap">
       <template #header>
@@ -173,13 +157,6 @@ const matchTrendRef = ref<HTMLElement>()
 const interviewRef = ref<HTMLElement>()
 const stageRef = ref<HTMLElement>()
 const charts: Array<ReturnType<typeof echarts.init> | null> = []
-
-const overviewCards = computed(() => [
-  { label: '简历总数', value: overview.value.resumeCount ?? 0, foot: '份已解析入库' },
-  { label: '匹配次数', value: overview.value.matchCount ?? 0, foot: `平均 ${overview.value.avgMatchScore ?? 0} 分 · 最高 ${overview.value.bestMatchScore ?? 0}` },
-  { label: '面试场次', value: overview.value.interviewCount ?? 0, foot: `平均 ${overview.value.avgInterviewScore ?? 0} 分` },
-  { label: '可投递率', value: `${overview.value.highMatchRate ?? 0}%`, foot: '75 分以上占比' },
-])
 
 const volumeRows = computed(() => {
   const rows = [

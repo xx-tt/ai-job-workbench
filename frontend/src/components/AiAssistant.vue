@@ -65,7 +65,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { SECTIONS } from '@/nav'
+import { activeSection } from '@/utils/handoff'
 import http from '@/http'
 
 interface ChatMessage {
@@ -73,7 +74,6 @@ interface ChatMessage {
   content: string
 }
 
-const route = useRoute()
 const mounted = ref(false)
 const configured = ref(true)
 const streamEnabled = ref(true)
@@ -99,18 +99,12 @@ const quickQuestions = [
 ]
 
 const pageName = computed(() => {
-  const map: Record<string, string> = {
-    '/ai-resume': 'AI 简历解析',
-    '/ai-match': 'AI 岗位匹配',
-    '/ai-career': 'AI 岗位推荐',
-    '/ai-interview': 'AI 模拟面试',
-    '/ai-dashboard': 'AI 求职看板',
-  }
-  return map[route.path] || 'AI 智能求职工作台'
+  const section = SECTIONS.find((item) => item.id === activeSection.value)
+  return section ? section.label : '工作台总览'
 })
 
-/** 页面上下文：告诉助手用户当前在哪一页，回答更贴场景 */
-const pageContext = computed(() => `${pageName.value}（路由 ${route.path}）`)
+/** 页面上下文：告诉助手用户当前停在哪个区块，回答更贴场景 */
+const pageContext = computed(() => `${pageName.value}（区块 ${activeSection.value}）`)
 
 const toggle = () => {
   open.value = !open.value

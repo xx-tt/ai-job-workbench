@@ -1,17 +1,5 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 简历解析</h2>
-        <p>上传 PDF，AI 解析成结构化简历，确认无误后再入库。</p>
-      </div>
-      <el-tag
-        type="primary"
-        effect="plain"
-        title="链路：上传 PDF → 七牛云拿公网 URL → 扣子「简历解析」工作流（入参 jianli）→ 结束节点回传结构化字段 → 写入简历库"
-      >工作流 W1</el-tag>
-    </div>
-
+  <div class="pane">
     <el-card shadow="never">
       <template #header>
         <div class="card-head">

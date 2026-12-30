@@ -1,17 +1,5 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 模拟面试</h2>
-        <p>AI 出题、逐题评分，最后汇总总分与四维表现。</p>
-      </div>
-      <el-tag
-        type="primary"
-        effect="plain"
-        title="链路：同一工作流两段 —— stage=generate 出题（questions）；stage=score 逐题评分（score / comment / dimensions / suggestion）；后端汇总平均分"
-      >工作流 W3</el-tag>
-    </div>
-
+  <div class="pane">
     <el-card shadow="never">
       <el-row :gutter="18">
         <el-col :span="8">
@@ -208,6 +196,7 @@ import { LineChart, RadarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { handoff } from '@/utils/handoff'
 import http from '@/http'
 
 echarts.use([RadarChart, LineChart, GridComponent, TooltipComponent, CanvasRenderer])
@@ -569,6 +558,15 @@ onBeforeUnmount(() => {
   radarChart?.dispose()
   trendChart?.dispose()
 })
+
+/** 岗位匹配「用这份 JD 去模拟面试」：同一页内带参跳转，回填简历与 JD */
+watch(
+  () => handoff.interview.seq,
+  () => {
+    if (handoff.interview.resumeId) resumeId.value = handoff.interview.resumeId
+    if (handoff.interview.jd) jdText.value = handoff.interview.jd
+  },
+)
 </script>
 
 <style scoped>

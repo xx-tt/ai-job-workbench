@@ -1,17 +1,5 @@
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div>
-        <h2>AI 求职看板</h2>
-        <p>数据实时聚合，AI 生成每周求职周报。</p>
-      </div>
-      <el-tag
-        type="primary"
-        effect="plain"
-        title="链路：后端聚合 stats_json → 扣子「求职周报」工作流（入参 stats_json / period）→ 回传 summary / highlights / todos / risk → 入库"
-      >工作流 W4</el-tag>
-    </div>
-
+  <div class="pane">
     <el-row :gutter="16">
       <el-col :span="6" v-for="card in cards" :key="card.label">
         <el-card shadow="never" class="stat-card" @click="drillDown(card)">
@@ -159,7 +147,7 @@ import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/http'
-import { useRouter } from 'vue-router'
+import { scrollToSection } from '@/utils/handoff'
 import EmptyState from '@/components/EmptyState.vue'
 
 echarts.use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
@@ -180,7 +168,6 @@ const report = ref<WeeklyReport | null>(null)
 const todoChecked = ref<Record<number, boolean>>({})
 const dailyRef = ref<HTMLElement>()
 let dailyChart: ReturnType<typeof echarts.init> | null = null
-const router = useRouter()
 
 const recentMatches = computed(() => stats.value.recentMatches || [])
 const recentInterviews = computed(() => stats.value.recentInterviews || [])
@@ -222,13 +209,18 @@ const cards = computed(() => {
   ]
 })
 
-/** 卡片下钻：跳到对应页面明细 */
+/** 卡片下钻：滚到对应的区块（单页模式下不再切路由） */const SECTION_BY_TO: Record<string, string> = {
+  '/ai-resume': 'resume',
+  '/ai-match': 'match',
+  '/ai-interview': 'interview',
+}
+
 const drillDown = (card: { label: string; to: string }) => {
   if (!card.to) {
     if (report.value) ElMessage.info(`当前展示的是 ${report.value.period} 的周报`)
     return
   }
-  router.push(card.to)
+  scrollToSection(SECTION_BY_TO[card.to] || card.to)
 }
 
 /** 近 7 天活动量柱状图 */

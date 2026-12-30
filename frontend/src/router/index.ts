@@ -1,70 +1,49 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+
+/**
+ * 单页长滚动：所有区块都在 `/` 这一页里，导航靠 #hash 定位。
+ * 旧的多页路径全部重定向到对应锚点，历史书签 / 文档里的链接仍然可用。
+ */
+const LEGACY_ANCHORS: Record<string, string> = {
+  '/ai-resume': 'resume',
+  '/ai-match': 'match',
+  '/skill-gap': 'skill-gap',
+  '/jd-library': 'jd-library',
+  '/ai-career': 'career',
+  '/ai-interview': 'interview',
+  '/app-track': 'app-track',
+  '/ai-dashboard': 'dashboard',
+  '/analytics': 'analytics',
+  '/prompt-lab': 'ops',
+  '/llm-monitor': 'ops',
+  '/settings': 'settings',
+}
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    name: 'workbench',
+    component: () => import('@/views/WorkbenchView.vue'),
+  },
+  ...Object.entries(LEGACY_ANCHORS).map(
+    ([path, id]): RouteRecordRaw => ({
+      path,
+      redirect: (to) => ({ path: '/', hash: `#${id}`, query: to.query }),
+    }),
+  ),
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+]
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  routes: [
-    { path: '/', redirect: '/ai-resume' },
-    {
-      path: '/ai-resume',
-      name: 'aiResume',
-      component: () => import('@/views/AiResumeView.vue'),
-    },
-    {
-      path: '/ai-match',
-      name: 'aiMatch',
-      component: () => import('@/views/AiMatchView.vue'),
-    },
-    {
-      path: '/ai-interview',
-      name: 'aiInterview',
-      component: () => import('@/views/AiInterviewView.vue'),
-    },
-    {
-      path: '/ai-career',
-      name: 'aiCareer',
-      component: () => import('@/views/AiCareerView.vue'),
-    },
-    {
-      path: '/ai-dashboard',
-      name: 'aiDashboard',
-      component: () => import('@/views/AiDashboardView.vue'),
-    },
-    {
-      path: '/app-track',
-      name: 'appTrack',
-      component: () => import('@/views/ApplicationBoardView.vue'),
-    },
-    {
-      path: '/jd-library',
-      name: 'jdLibrary',
-      component: () => import('@/views/JdLibraryView.vue'),
-    },
-    {
-      path: '/skill-gap',
-      name: 'skillGap',
-      component: () => import('@/views/SkillGapView.vue'),
-    },
-    {
-      path: '/analytics',
-      name: 'analytics',
-      component: () => import('@/views/AnalyticsView.vue'),
-    },
-    {
-      path: '/prompt-lab',
-      name: 'promptLab',
-      component: () => import('@/views/PromptLabView.vue'),
-    },
-    {
-      path: '/llm-monitor',
-      name: 'llmMonitor',
-      component: () => import('@/views/LlmMonitorView.vue'),
-    },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('@/views/SettingsView.vue'),
-    },
-  ],
+  routes,
+  scrollBehavior(to) {
+    if (to.hash) {
+      const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 1080px)').matches
+      return { el: to.hash, top: narrow ? 72 : 12, behavior: 'smooth' }
+    }
+    return { top: 0 }
+  },
 })
 
 export default router
