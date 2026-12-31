@@ -35,6 +35,7 @@ public class GuestQuotaService {
         if (limit() <= 0) {
             return false;
         }
+        sweepStale();
         Counter counter = counters.compute(guestId, (k, old) -> {
             String today = LocalDate.now().toString();
             if (old == null || !today.equals(old.date)) {
@@ -59,6 +60,15 @@ public class GuestQuotaService {
 
     public void resetAll() {
         counters.clear();
+    }
+
+    /** 计数膨胀防护：每次消费前顺手清掉非今日的旧计数（访客会话一次性、量大） */
+    private void sweepStale() {
+        if (counters.size() < 512) {
+            return;
+        }
+        String today = LocalDate.now().toString();
+        counters.values().removeIf(counter -> !today.equals(counter.date));
     }
 
     private static final class Counter {

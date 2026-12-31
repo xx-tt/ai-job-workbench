@@ -9,6 +9,7 @@ import teach.aistar.auth.AuthProperties;
 import teach.aistar.auth.AuthUser;
 import teach.aistar.auth.GuestQuotaService;
 import teach.aistar.auth.JwtUtils;
+import teach.aistar.auth.LoginAttemptService;
 import teach.aistar.mapper.UserMapper;
 import teach.aistar.model.User;
 
@@ -34,6 +35,7 @@ class AuthServiceTest {
     private AuthProperties props;
     private JwtUtils jwtUtils;
     private GuestQuotaService quotaService;
+    private LoginAttemptService loginAttemptService;
     private AuthService authService;
 
     @BeforeEach
@@ -45,7 +47,8 @@ class AuthServiceTest {
         props.setGuestDailyAiQuota(3);
         jwtUtils = new JwtUtils(props);
         quotaService = new GuestQuotaService(props);
-        authService = new AuthService(userMapper, encoder, jwtUtils, quotaService);
+        loginAttemptService = new LoginAttemptService();
+        authService = new AuthService(userMapper, encoder, jwtUtils, quotaService, loginAttemptService);
     }
 
     @Test
@@ -105,12 +108,69 @@ class AuthServiceTest {
         when(userMapper.findByUsername("bob")).thenReturn(stored);
 
         AuthException wrong = assertThrows(AuthException.class,
-                () -> authService.login("bob", "wrong-pass"));
+                () -> authService.login("bob", "wrong-pass", "127.0.0.1"));
         assertEquals(401, wrong.getStatus());
         assertEquals("用户名或密码错误", wrong.getMessage());
 
-        Map<String, Object> ok = authService.login("bob", "right-pass");
+        Map<String, Object> ok = authService.login("bob", "right-pass", "127.0.0.1");
         assertEquals("bob", jwtUtils.parse((String) ok.get("token")).getUsername());
+    }
+
+    @Test
+    void loginShouldReturnSameGenericErrorForUnknownUser() {
+        // 账号不存在：与「密码错误」同样的 401 文案，且失败计入节流（防用户名枚举）
+        AuthException e = assertThrows(AuthException.class,
+                () -> authService.login("nobody", "whatever1", "10.0.0.1"));
+        assertEquals(401, e.getStatus());
+        assertEquals("用户名或密码错误", e.getMessage());
+        assertTrue(loginAttemptService.failureCount("nobody|10.0.0.1") == 1,
+                "未知用户的失败也应计入登录节流");
+    }
+
+    @Test
+    void loginShouldThrottleAfterRepeatedFailures() {
+        User stored = new User();
+        stored.setId(4);
+        stored.setUsername("dave");
+        stored.setPasswordHash(encoder.encode("right-pass"));
+        stored.setRole("user");
+        stored.setStatus(1);
+        when(userMapper.findByUsername("dave")).thenReturn(stored);
+
+        String key = "dave|192.168.1.1";
+        for (int i = 0; i < LoginAttemptService.MAX_FAILURES; i++) {
+            final String attempt = "bad" + i;
+            assertThrows(AuthException.class, () -> authService.login("dave", attempt, "192.168.1.1"));
+        }
+        assertEquals(LoginAttemptService.MAX_FAILURES, loginAttemptService.failureCount(key));
+
+        // 被锁定后即使密码正确也拒绝（429），成功登录则立即解锁
+        AuthException blocked = assertThrows(AuthException.class,
+                () -> authService.login("dave", "right-pass", "192.168.1.1"));
+        assertEquals(429, blocked.getStatus());
+
+        loginAttemptService.recordSuccess(key);
+        Map<String, Object> ok = authService.login("dave", "right-pass", "192.168.1.1");
+        assertEquals("dave", jwtUtils.parse((String) ok.get("token")).getUsername());
+    }
+
+    @Test
+    void registerShouldRejectWeakPasswordPatterns() {
+        when(userMapper.findByUsername(any())).thenReturn(null);
+
+        AuthException onlyDigits = assertThrows(AuthException.class,
+                () -> authService.register("alice", "12345678", null));
+        assertTrue(onlyDigits.getMessage().contains("字母和数字"));
+
+        AuthException onlyLetters = assertThrows(AuthException.class,
+                () -> authService.register("alice", "abcdefgh", null));
+        assertTrue(onlyLetters.getMessage().contains("字母和数字"));
+
+        AuthException sameAsName = assertThrows(AuthException.class,
+                () -> authService.register("alice123", "Alice123", null));
+        assertTrue(sameAsName.getMessage().contains("用户名"));
+
+        verify(userMapper, never()).save(any());
     }
 
     @Test
@@ -124,7 +184,7 @@ class AuthServiceTest {
         when(userMapper.findByUsername("carol")).thenReturn(stored);
 
         AuthException e = assertThrows(AuthException.class,
-                () -> authService.login("carol", "secret123"));
+                () -> authService.login("carol", "secret123", "127.0.0.1"));
         assertEquals(403, e.getStatus());
     }
 

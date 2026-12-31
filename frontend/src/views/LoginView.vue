@@ -39,9 +39,19 @@ const submit = async () => {
     ElMessage.warning('请输入密码')
     return
   }
-  if (mode.value === 'register' && password.length < 6) {
-    ElMessage.warning('密码至少 6 位')
-    return
+  if (mode.value === 'register') {
+    if (password.length < 8 || password.length > 64) {
+      ElMessage.warning('注册密码长度需为 8-64 位')
+      return
+    }
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      ElMessage.warning('密码需同时包含字母和数字')
+      return
+    }
+    if (password.toLowerCase() === username.toLowerCase()) {
+      ElMessage.warning('密码不能与用户名相同')
+      return
+    }
   }
   loading.value = true
   try {
@@ -180,7 +190,7 @@ const enterDemo = async () => {
                 size="large"
                 type="password"
                 show-password
-                placeholder="至少 6 位"
+                placeholder="8-64 位，含字母和数字"
                 :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
               />
             </label>

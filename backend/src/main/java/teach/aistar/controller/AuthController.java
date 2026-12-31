@@ -1,5 +1,6 @@
 package teach.aistar.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,8 +34,9 @@ public class AuthController {
     }
 
     @PostMapping("login")
-    public Result<Map<String, Object>> login(@RequestBody Map<String, String> body) {
-        Map<String, Object> data = authService.login(value(body, "username"), value(body, "password"));
+    public Result<Map<String, Object>> login(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        Map<String, Object> data = authService.login(
+                value(body, "username"), value(body, "password"), clientIp(request));
         return Result.ok("登录成功", data);
     }
 
@@ -58,5 +60,14 @@ public class AuthController {
 
     private String value(Map<String, String> body, String key) {
         return body == null ? null : body.get(key);
+    }
+
+    /** 登录节流的身份键：优先取反代透传的真实 IP，取不到回落 remoteAddr */
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 }

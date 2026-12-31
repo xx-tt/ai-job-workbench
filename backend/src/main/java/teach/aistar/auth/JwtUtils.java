@@ -2,6 +2,8 @@ package teach.aistar.auth;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -18,6 +20,8 @@ import java.util.Base64;
 @Component
 public class JwtUtils {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtUtils.class);
+    private static final String DEFAULT_SECRET = "change-me-in-production-ai-job-workbench-2026";
     private static final String HEADER_SEGMENT = base64Url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
     private static final String HMAC_ALG = "HmacSHA256";
 
@@ -27,6 +31,9 @@ public class JwtUtils {
     public JwtUtils(AuthProperties properties) {
         this.secret = properties.getJwtSecret().getBytes(StandardCharsets.UTF_8);
         this.ttlSeconds = properties.getTokenTtlHours() * 3600L;
+        if (DEFAULT_SECRET.equals(properties.getJwtSecret())) {
+            log.warn("当前使用默认 JWT 签名密钥，仅限本地演示；公网部署前请设置环境变量 JWT_SECRET");
+        }
     }
 
     public long getTtlSeconds() {

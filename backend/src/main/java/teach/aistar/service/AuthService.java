@@ -10,6 +10,7 @@ import teach.aistar.auth.AuthException;
 import teach.aistar.auth.AuthUser;
 import teach.aistar.auth.GuestQuotaService;
 import teach.aistar.auth.JwtUtils;
+import teach.aistar.auth.LoginAttemptService;
 import teach.aistar.mapper.UserMapper;
 import teach.aistar.model.User;
 
@@ -34,13 +35,19 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final GuestQuotaService quotaService;
+    private final LoginAttemptService loginAttemptService;
+    /** 与真实哈希同构的占位哈希：账号不存在时也做一次 BCrypt 比对，拉平响应耗时，防用户名枚举 */
+    private final String dummyPasswordHash;
 
     public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder,
-                       JwtUtils jwtUtils, GuestQuotaService quotaService) {
+                       JwtUtils jwtUtils, GuestQuotaService quotaService,
+                       LoginAttemptService loginAttemptService) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.quotaService = quotaService;
+        this.loginAttemptService = loginAttemptService;
+        this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional
@@ -49,7 +56,7 @@ public class AuthService {
         if (!USERNAME_PATTERN.matcher(name).matches()) {
             throw new AuthException(400, "用户名需为 3-24 位字母、数字或下划线");
         }
-        validatePassword(password);
+        validatePassword(name, password);
         if (userMapper.findByUsername(name) != null) {
             throw new AuthException(409, "用户名已被注册，换一个试试");
         }
@@ -64,17 +71,34 @@ public class AuthService {
         return session(toAuthUser(user), "注册成功");
     }
 
-    public Map<String, Object> login(String username, String password) {
+    /**
+     * 登录核验：
+     * 1) 先查登录节流（同「用户名 + IP」15 分钟窗口内失败 10 次即锁定，返回 429）；
+     * 2) 按 username 到 jb_user 找账号，用 BCrypt 比对 password 与库中 password_hash（单向哈希，库中无明文）；
+     * 3) 账号不存在时对占位哈希做一次等价 BCrypt 比对再返回，避免响应耗时暴露「用户名是否存在」；
+     * 4) 密码通过后才检查账号状态，停用账号不向未持有密码的人暴露存在性；
+     * 5) 失败写节流与审计日志（只记用户名与来源 IP，绝不记录密码）。
+     */
+    public Map<String, Object> login(String username, String password, String clientIp) {
         String name = username == null ? "" : username.trim();
+        String attemptKey = name.toLowerCase() + "|" + (clientIp == null || clientIp.isBlank() ? "-" : clientIp);
+        if (loginAttemptService.isBlocked(attemptKey)) {
+            log.warn("登录已被节流 username={} ip={}", name, clientIp);
+            throw new AuthException(429, "登录失败次数过多，请 15 分钟后再试");
+        }
         User user = name.isEmpty() ? null : userMapper.findByUsername(name);
-        if (user == null) {
+        boolean matched = user != null && password != null
+                && passwordEncoder.matches(password, user.getPasswordHash());
+        if (!matched) {
+            // 账号不存在也做一次真实成本相同的 BCrypt 比对，让「用户名不存在」与「密码错误」耗时一致
+            passwordEncoder.matches(password == null ? "" : password, dummyPasswordHash);
+            loginAttemptService.recordFailure(attemptKey);
+            log.warn("登录失败 username={} ip={}", name, clientIp);
             throw new AuthException(401, "用户名或密码错误");
         }
+        loginAttemptService.recordSuccess(attemptKey);
         if (user.getStatus() == null || user.getStatus() != 1) {
             throw new AuthException(403, "账号已停用，请联系管理员");
-        }
-        if (password == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
-            throw new AuthException(401, "用户名或密码错误");
         }
         return session(toAuthUser(user), "登录成功");
     }
@@ -151,9 +175,16 @@ public class AuthService {
                 .build();
     }
 
-    private void validatePassword(String password) {
-        if (password == null || password.length() < 6 || password.length() > 64) {
-            throw new AuthException(400, "密码长度需为 6-64 位");
+    /** 注册密码策略：8-64 位，必须同时包含字母与数字，且不能与用户名相同 */
+    private void validatePassword(String username, String password) {
+        if (password == null || password.length() < 8 || password.length() > 64) {
+            throw new AuthException(400, "密码长度需为 8-64 位");
+        }
+        if (!password.matches(".*[A-Za-z].*") || !password.matches(".*[0-9].*")) {
+            throw new AuthException(400, "密码需同时包含字母和数字");
+        }
+        if (username != null && password.equalsIgnoreCase(username)) {
+            throw new AuthException(400, "密码不能与用户名相同");
         }
     }
 

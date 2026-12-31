@@ -5,20 +5,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import teach.aistar.mapper.UserMapper;
+import teach.aistar.model.User;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
- * 认证拦截器：免登录放行、401、访客写操作 403、AI 体验放行并扣配额、超过配额 429
+ * 认证拦截器：免登录放行、401、每请求回库核验账号状态、访客写操作 403、AI 体验放行并扣配额、超过配额 429
  */
 class AuthInterceptorTest {
 
     private JwtUtils jwtUtils;
     private GuestQuotaService quotaService;
+    private UserMapper userMapper;
     private AuthInterceptor interceptor;
 
     @BeforeEach
@@ -28,7 +33,14 @@ class AuthInterceptorTest {
         props.setGuestDailyAiQuota(2);
         jwtUtils = new JwtUtils(props);
         quotaService = new GuestQuotaService(props);
-        interceptor = new AuthInterceptor(jwtUtils, quotaService);
+        userMapper = mock(UserMapper.class);
+        User active = new User();
+        active.setId(5);
+        active.setUsername("alice");
+        active.setRole("user");
+        active.setStatus(1);
+        when(userMapper.findById(5)).thenReturn(active);
+        interceptor = new AuthInterceptor(jwtUtils, quotaService, userMapper);
         AuthContext.clear();
     }
 
@@ -84,6 +96,31 @@ class AuthInterceptorTest {
         assertEquals(5, AuthContext.ownerId());
         interceptor.afterCompletion(req, res, new Object(), null);
         assertNull(AuthContext.get(), "请求结束后应清理 ThreadLocal");
+    }
+
+    @Test
+    void disabledOrDeletedUserTokenShouldReturn401() throws Exception {
+        // 账号被停用：旧令牌立即失效（每请求回库核验）
+        User disabled = new User();
+        disabled.setId(5);
+        disabled.setUsername("alice");
+        disabled.setStatus(0);
+        when(userMapper.findById(5)).thenReturn(disabled);
+
+        MockHttpServletRequest req = request("GET", "/api/resume/list");
+        req.addHeader("Authorization", userToken());
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(req, res, new Object()));
+        assertEquals(401, res.getStatus());
+        assertNull(AuthContext.get());
+
+        // 账号被删除：同样 401
+        when(userMapper.findById(5)).thenReturn(null);
+        MockHttpServletRequest req2 = request("GET", "/api/resume/list");
+        req2.addHeader("Authorization", userToken());
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(req2, res2, new Object()));
+        assertEquals(401, res2.getStatus());
     }
 
     @Test

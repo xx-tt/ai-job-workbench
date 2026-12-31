@@ -5,7 +5,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import teach.aistar.mapper.UserMapper;
 import teach.aistar.model.Result;
+import teach.aistar.model.User;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +16,9 @@ import java.nio.charset.StandardCharsets;
  * 统一认证拦截器：
  * 1) 公开接口（登录 / 注册 / 一键体验 / 健康检查）直接放行；
  * 2) 其余接口必须携带 Authorization: Bearer &lt;JWT&gt;，解析后写入 AuthContext；
- * 3) 访客账号只读 + 少量 AI 体验（每日配额），越权写操作返回 403，配额用尽返回 429。
+ * 3) 非访客令牌在每个请求上回库核验账号状态与角色——账号被停用 / 删除后旧令牌立即失效，
+ *    并以库内最新身份为准（避免降权后旧令牌仍带旧角色）；
+ * 4) 访客账号只读 + 少量 AI 体验（每日配额），越权写操作返回 403，配额用尽返回 429。
  */
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
@@ -23,10 +27,12 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtils jwtUtils;
     private final GuestQuotaService guestQuotaService;
+    private final UserMapper userMapper;
 
-    public AuthInterceptor(JwtUtils jwtUtils, GuestQuotaService guestQuotaService) {
+    public AuthInterceptor(JwtUtils jwtUtils, GuestQuotaService guestQuotaService, UserMapper userMapper) {
         this.jwtUtils = jwtUtils;
         this.guestQuotaService = guestQuotaService;
+        this.userMapper = userMapper;
     }
 
     @Override
@@ -68,6 +74,19 @@ public class AuthInterceptor implements HandlerInterceptor {
                 response.setHeader("X-Guest-Quota-Remaining",
                         String.valueOf(guestQuotaService.remaining(user.getGuestId())));
             }
+        } else if (user.getUserId() != null) {
+            // 每个请求回库核验账号：停用 / 删除立即失效，角色以库内最新为准（登录后期的数据库核验）
+            User dbUser = userMapper.findById(user.getUserId());
+            if (dbUser == null || dbUser.getStatus() == null || dbUser.getStatus() != 1) {
+                return reject(response, 401, "登录状态已失效，请重新登录");
+            }
+            user = AuthUser.builder()
+                    .userId(dbUser.getId())
+                    .username(dbUser.getUsername())
+                    .role(dbUser.getRole() == null ? "user" : dbUser.getRole())
+                    .ownerId(dbUser.getId())
+                    .expiresAt(user.getExpiresAt())
+                    .build();
         }
 
         AuthContext.set(user);
