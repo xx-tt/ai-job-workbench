@@ -196,6 +196,10 @@
             <span class="expect-unit">k</span>
           </div>
           <span class="soft-tip">筛出 {{ filteredRows.length }} 条行情</span>
+          <el-button class="market-add" size="small" type="primary" plain @click="openMarketCreate">
+            添加行情
+          </el-button>
+          <el-button size="small" plain @click="marketManagerVisible = true">行情管理</el-button>
         </div>
 
         <div class="ticker-head">
@@ -214,7 +218,15 @@
               class="ticker-row"
               :class="{ 'ticker-hot': isHotJob(item.job) }"
             >
-              <span class="ticker-job">{{ item.job }}</span>
+              <span class="ticker-job">{{ item.job }}<a
+                v-if="item.url"
+                class="ticker-jump"
+                :href="item.url"
+                target="_blank"
+                rel="noopener"
+                title="打开来源网页"
+                @click.stop
+              >↗</a></span>
               <span class="ticker-city">{{ item.city }}</span>
               <span class="ticker-salary">{{ item.salary }}</span>
               <span
@@ -232,6 +244,57 @@
         </div>
 
         <div class="soft-tip ticker-note">{{ marketNote }}</div>
+
+        <!-- 行情新增/编辑弹窗 -->
+        <el-dialog v-model="marketFormVisible" :title="marketForm.id ? '编辑行情' : '添加行情'" width="460px">
+          <el-form label-width="76px">
+            <el-form-item label="岗位" required>
+              <el-input v-model="marketForm.job" maxlength="128" placeholder="如：Java 开发工程师（某某科技）" />
+            </el-form-item>
+            <el-form-item label="城市" required>
+              <el-input v-model="marketForm.city" maxlength="32" placeholder="如：郑州（新增城市会自动出现在筛选里）" />
+            </el-form-item>
+            <el-form-item label="月薪区间">
+              <el-input v-model="marketForm.salary" maxlength="64" placeholder="如 8-12K·13薪，留空显示 面议" />
+            </el-form-item>
+            <el-form-item label="招聘状态">
+              <el-input v-model="marketForm.status" maxlength="16" placeholder="默认 在招" />
+            </el-form-item>
+            <el-form-item label="来源网址">
+              <el-input v-model="marketForm.url" maxlength="512" placeholder="http/https 开头，填了行情行会出现 ↗ 跳转按钮" />
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="marketFormVisible = false">取消</el-button>
+            <el-button type="primary" :loading="marketSaving" @click="saveMarketForm">保存</el-button>
+          </template>
+        </el-dialog>
+
+        <!-- 行情管理弹窗：逐行编辑 / 删除 / 打开来源 -->
+        <el-dialog v-model="marketManagerVisible" title="行情管理" width="780px">
+          <el-table :data="marketRows" size="small" max-height="420">
+            <el-table-column prop="job" label="岗位" min-width="230" show-overflow-tooltip />
+            <el-table-column prop="city" label="城市" width="70" />
+            <el-table-column prop="salary" label="月薪" width="110" />
+            <el-table-column prop="trend" label="状态" width="70" />
+            <el-table-column label="网址" width="60">
+              <template #default="{ row }">
+                <a v-if="row.url" :href="row.url" target="_blank" rel="noopener">打开</a>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="120">
+              <template #default="{ row }">
+                <el-button link type="primary" size="small" @click="openMarketEdit(row)">编辑</el-button>
+                <el-button link type="danger" size="small" @click="removeMarketRow(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <template #footer>
+            <el-button size="small" type="primary" plain @click="openMarketCreate">新增一条</el-button>
+            <el-button size="small" @click="marketManagerVisible = false">关闭</el-button>
+          </template>
+        </el-dialog>
       </el-card>
     </template>
 
@@ -285,9 +348,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/http'
+import { onResumeChanged } from '@/utils/bus'
 
 interface ResumeItem {
   id: number
@@ -388,6 +452,76 @@ const marketUpdated = computed(() => market.value?.updated || '')
 const marketNote = computed(
   () => market.value?.note || '按主流招聘平台近期公开区间整理的市场参考数据，仅作趋势参考。',
 )
+
+/** 行情增删改：新增/编辑弹窗 + 管理弹窗；城市/岗位筛选选项由 marketRows 派生，增删后自动更新 */
+const marketFormVisible = ref(false)
+const marketManagerVisible = ref(false)
+const marketSaving = ref(false)
+const marketForm = reactive({ id: 0, job: '', city: '', salary: '', status: '', url: '' })
+
+const openMarketCreate = () => {
+  Object.assign(marketForm, { id: 0, job: '', city: '', salary: '', status: '', url: '' })
+  marketFormVisible.value = true
+}
+
+const openMarketEdit = (row: any) => {
+  Object.assign(marketForm, {
+    id: Number(row.id) || 0,
+    job: row.job || '',
+    city: row.city || '',
+    salary: row.salary || '',
+    status: row.trend || row.status || '',
+    url: row.url || '',
+  })
+  marketFormVisible.value = true
+}
+
+const saveMarketForm = async () => {
+  if (!marketForm.job.trim() || !marketForm.city.trim()) {
+    ElMessage.warning('岗位和城市必填')
+    return
+  }
+  const url = marketForm.url.trim()
+  if (url && !/^https?:\/\//.test(url)) {
+    ElMessage.warning('网址必须以 http:// 或 https:// 开头')
+    return
+  }
+  marketSaving.value = true
+  try {
+    const payload = {
+      job: marketForm.job.trim(),
+      city: marketForm.city.trim(),
+      salary: marketForm.salary.trim(),
+      status: marketForm.status.trim(),
+      url,
+    }
+    const res: any = marketForm.id
+      ? await http.put(`/career/market/${marketForm.id}`, payload)
+      : await http.post('/career/market', payload)
+    if (res?.code !== 0) return
+    ElMessage.success(marketForm.id ? '已保存' : '已添加')
+    marketFormVisible.value = false
+    loadMarket()
+  } finally {
+    marketSaving.value = false
+  }
+}
+
+const removeMarketRow = async (row: any) => {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除「${row.job || '未命名'}」这条行情？删除后城市筛选等会自动同步。`,
+      '删除行情',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  const res: any = await http.delete(`/career/market/${row.id}`)
+  if (res?.code !== 0) return
+  ElMessage.success('已删除')
+  loadMarket()
+}
 
 const loadMarket = async () => {
   try {
@@ -555,6 +689,15 @@ onMounted(() => {
   loadResumes()
   loadHistory()
   loadMarket()
+})
+
+// 简历库入库/编辑/删除后立即同步本区块的简历下拉（单页布局下不会重新 onMounted）
+const offResumeChanged = onResumeChanged(() => {
+  loadResumes()
+})
+
+onBeforeUnmount(() => {
+  offResumeChanged()
 })
 </script>
 
@@ -857,6 +1000,22 @@ onMounted(() => {
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.market-add {
+  margin-left: auto;
+}
+
+/* 行情行内跳转来源网页的按钮 */
+.ticker-jump {
+  margin-left: 6px;
+  color: var(--el-color-primary);
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.ticker-jump:hover {
+  text-decoration: underline;
 }
 
 .expect-box {

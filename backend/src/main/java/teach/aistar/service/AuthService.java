@@ -31,6 +31,8 @@ public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[A-Za-z0-9_]{3,24}$");
+    /** 用户名也允许直接用邮箱（列宽 64，与 jb_user.username varchar(64) 对齐） */
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
@@ -56,8 +58,19 @@ public class AuthService {
     @Transactional
     public Map<String, Object> register(String username, String password, String nickname) {
         String name = username == null ? "" : username.trim();
-        if (!USERNAME_PATTERN.matcher(name).matches()) {
-            throw new AuthException(400, "用户名需为 3-24 位字母、数字或下划线");
+        boolean emailName = name.contains("@");
+        if (emailName) {
+            // 邮箱作用户名：统一小写存取，保证登录时不区分大小写
+            name = name.toLowerCase();
+            if (name.length() > 64 || !EMAIL_PATTERN.matcher(name).matches()) {
+                throw new AuthException(400, "邮箱格式不正确");
+            }
+            // 该邮箱若已通过验证码登录注册过，引导走验证码入口，避免一箱两号
+            if (userMapper.findByEmail(name) != null) {
+                throw new AuthException(409, "该邮箱已注册过账号，请直接用邮箱验证码登录");
+            }
+        } else if (!USERNAME_PATTERN.matcher(name).matches()) {
+            throw new AuthException(400, "用户名需为 3-24 位字母、数字或下划线，或直接使用邮箱");
         }
         validatePassword(name, password);
         if (userMapper.findByUsername(name) != null) {
@@ -66,7 +79,16 @@ public class AuthService {
         User user = new User();
         user.setUsername(name);
         user.setPasswordHash(passwordEncoder.encode(password));
-        user.setNickname(nickname == null || nickname.isBlank() ? name : nickname.trim());
+        user.setHasPassword(1);
+        String nick = nickname == null || nickname.isBlank() ? name : nickname.trim();
+        // 昵称规则很宽松：3-32 个任意字符（中文/字母/数字/符号皆可），留空默认用用户名
+        if (nick.length() > 32) {
+            throw new AuthException(400, "昵称最长 32 个字");
+        }
+        if (nick.length() < 3) {
+            throw new AuthException(400, "昵称至少 3 个字，或留空默认用用户名");
+        }
+        user.setNickname(nick);
         user.setRole("user");
         user.setStatus(1);
         userMapper.save(user);
@@ -84,6 +106,10 @@ public class AuthService {
      */
     public Map<String, Object> login(String username, String password, String clientIp) {
         String name = username == null ? "" : username.trim();
+        if (name.contains("@")) {
+            // 邮箱作用户名注册时统一存小写，登录侧同样归一化再查库
+            name = name.toLowerCase();
+        }
         String attemptKey = name.toLowerCase() + "|" + (clientIp == null || clientIp.isBlank() ? "-" : clientIp);
         if (loginAttemptService.isBlocked(attemptKey)) {
             log.warn("登录已被节流 username={} ip={}", name, clientIp);
@@ -154,6 +180,7 @@ public class AuthService {
         User user = new User();
         user.setUsername(username);
         user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+        user.setHasPassword(0);
         user.setNickname(local);
         user.setEmail(email);
         user.setRole("user");
@@ -194,6 +221,36 @@ public class AuthService {
         return out;
     }
 
+    /**
+     * 补设 / 修改登录密码：
+     * - 未设置过密码（邮箱验证码自动注册）：验证码登录已证明邮箱持有权，直接设置新密码；
+     * - 已设置过密码：必须先验原密码，防止令牌被窃后直接改密接管账号；
+     * - 新密码走注册同款策略（8-64 位、含字母和数字、不与用户名相同）。
+     */
+    public Map<String, Object> setPassword(AuthUser principal, String oldPassword, String newPassword) {
+        if (principal == null || principal.isGuest()) {
+            throw new AuthException(403, "访客体验账号不落库，无需设置密码");
+        }
+        User user = userMapper.findById(principal.getUserId());
+        if (user == null) {
+            throw new AuthException(401, "登录状态已失效，请重新登录");
+        }
+        boolean hasPw = user.getHasPassword() == null || user.getHasPassword() == 1;
+        if (hasPw && (oldPassword == null || oldPassword.isBlank()
+                || !passwordEncoder.matches(oldPassword, user.getPasswordHash()))) {
+            log.warn("修改密码原密码校验失败 userId={}", user.getId());
+            // 用 400 而非 401：前端把 401 统一处理为会话失效，改密失败不应清会话
+            throw new AuthException(400, "原密码不正确");
+        }
+        validatePassword(user.getUsername(), newPassword);
+        userMapper.updatePasswordById(user.getId(), passwordEncoder.encode(newPassword));
+        log.info("{} userId={}", hasPw ? "修改密码" : "验证码注册账号补设密码", user.getId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("message", hasPw ? "密码已修改，下次登录请使用新密码" : "密码已设置，以后可用用户名或邮箱 + 密码登录");
+        out.put("hasPassword", true);
+        return out;
+    }
+
     private Map<String, Object> session(AuthUser user, String message) {
         String token = jwtUtils.issue(user);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -215,6 +272,7 @@ public class AuthService {
         view.put("username", user.getUsername());
         view.put("role", user.getRole());
         view.put("roleLabel", roleLabel(user.getRole()));
+        view.put("hasPassword", user.isHasPassword());
         return view;
     }
 
@@ -231,6 +289,7 @@ public class AuthService {
                 .username(user.getUsername())
                 .role(user.getRole() == null ? "user" : user.getRole())
                 .ownerId(user.getId())
+                .hasPassword(user.getHasPassword() == null || user.getHasPassword() == 1)
                 .build();
     }
 

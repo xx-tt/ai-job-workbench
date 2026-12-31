@@ -21,8 +21,9 @@ class CareerLinkParsingTest {
                 CozeWorkflowService.class,
                 teach.aistar.config.CozeProperties.class,
                 ResumeService.class,
-                teach.aistar.mapper.CareerPlanMapper.class
-        ).newInstance(null, null, null, null);
+                teach.aistar.mapper.CareerPlanMapper.class,
+                teach.aistar.mapper.JobMarketMapper.class
+        ).newInstance(null, null, null, null, null);
         return (boolean) method.invoke(target, links);
     }
 

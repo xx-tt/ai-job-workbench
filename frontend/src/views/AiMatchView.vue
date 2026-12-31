@@ -204,11 +204,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { handoff, sendToInterview } from '@/utils/handoff'
 import http from '@/http'
+import { onResumeChanged } from '@/utils/bus'
 
 interface Resume {
   id: number
@@ -436,6 +437,9 @@ onMounted(() => {
   loadResumes()
   loadHistory()
   loadJdLibrary()
+  // 简历库入库/编辑/删除后立即同步简历下拉（单页布局下不会重新 onMounted）
+  const offResumeChanged = onResumeChanged(loadResumes)
+  onBeforeUnmount(offResumeChanged)
   // 从 JD 库 / 模拟面试页跳过来时带着 jd 参数，直接回填
   const jdFromQuery = route.query.jd
   if (typeof jdFromQuery === 'string' && jdFromQuery.trim()) {

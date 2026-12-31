@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS `jb_user` (
   `email`         VARCHAR(128)  DEFAULT NULL COMMENT '绑定邮箱（唯一）',
   `role`          VARCHAR(16)   NOT NULL DEFAULT 'user' COMMENT '角色：admin / user / guest',
   `status`        TINYINT       NOT NULL DEFAULT 1 COMMENT '1=正常 0=停用',
+  `has_password`  TINYINT       DEFAULT NULL COMMENT '是否已设置登录密码：1=是 0=否（验证码自动注册待补设） NULL=存量账号视为有',
   `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_username` (`username`),
@@ -177,3 +178,18 @@ CREATE TABLE IF NOT EXISTS `jb_email_code` (
   KEY `idx_email_time` (`email`, `create_time`),
   KEY `idx_ip_time` (`sender_ip`, `create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='邮箱验证码';
+
+-- 岗位薪资行情（W5 行情区可增删改，按 owner_id 隔离；首次访问自动播种默认行情）
+CREATE TABLE IF NOT EXISTS `jb_job_market` (
+  `id`          INT           NOT NULL AUTO_INCREMENT,
+  `owner_id`    INT           NOT NULL COMMENT '归属账号 id（数据隔离键）',
+  `job`         VARCHAR(128)  NOT NULL COMMENT '岗位名称',
+  `city`        VARCHAR(32)   NOT NULL COMMENT '城市',
+  `salary`      VARCHAR(64)   NOT NULL DEFAULT '面议' COMMENT '月薪区间',
+  `status`      VARCHAR(16)   NOT NULL DEFAULT '在招' COMMENT '招聘状态',
+  `url`         VARCHAR(512)  NULL COMMENT '岗位来源网址（可选）',
+  `create_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` DATETIME      NULL COMMENT '最近编辑时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_owner` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='岗位薪资行情';

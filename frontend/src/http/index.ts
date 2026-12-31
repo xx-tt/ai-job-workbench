@@ -43,7 +43,11 @@ http.interceptors.response.use(
     const status = error?.response?.status
     const url: string = error?.config?.url || ''
     const isAuthEntry =
-      url.startsWith('/auth/login') || url.startsWith('/auth/register') || url.startsWith('/auth/demo')
+      url.startsWith('/auth/login') ||
+      url.startsWith('/auth/register') ||
+      url.startsWith('/auth/demo') ||
+      url.startsWith('/auth/email-code') ||
+      url.startsWith('/auth/email-login')
     const msg =
       error?.response?.data?.msg ||
       error?.response?.data?.message ||

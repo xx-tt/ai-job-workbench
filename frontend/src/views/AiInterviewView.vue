@@ -198,6 +198,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { handoff } from '@/utils/handoff'
 import http from '@/http'
+import { onResumeChanged } from '@/utils/bus'
 
 echarts.use([RadarChart, LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
@@ -545,6 +546,9 @@ onMounted(() => {
   if (typeof route.query.jd === 'string') jdText.value = route.query.jd
   loadResumes()
   loadHistory()
+  // 简历库入库/编辑/删除后立即同步简历下拉（单页布局下不会重新 onMounted）
+  const offResumeChanged = onResumeChanged(loadResumes)
+  onBeforeUnmount(offResumeChanged)
   // 便于演示/截图：地址栏带 ?interview=1 时自动打开该场面试详情
   const queryInterview = Number(route.query.interview)
   if (queryInterview) {

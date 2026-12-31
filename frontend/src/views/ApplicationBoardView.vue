@@ -183,9 +183,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/http'
+import { onResumeChanged } from '@/utils/bus'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 
@@ -344,7 +345,12 @@ const onDrop = async (stage: string) => {
   loadAll()
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  loadAll()
+  // 简历库入库/编辑/删除后立即同步投递看板的简历关联数据
+  const offResumeChanged = onResumeChanged(loadAll)
+  onBeforeUnmount(offResumeChanged)
+})
 </script>
 
 <style scoped>

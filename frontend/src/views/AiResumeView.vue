@@ -258,6 +258,7 @@ import http from '@/http'
 import EmptyState from '@/components/EmptyState.vue'
 import TableSkeleton from '@/components/TableSkeleton.vue'
 import { maskText } from '@/utils/pii'
+import { notifyResumeChanged } from '@/utils/bus'
 
 /** 技能词表：从简历文本里直接匹配，用于结构化展示 */
 const SKILL_WORDS = [
@@ -463,6 +464,8 @@ const confirmSave = async () => {
     rawJson.value = ''
     message.value = ''
     loadLibrary()
+    // 广播给同页其他区块（W2/W3/W5/投递看板），让简历下拉立即包含新简历
+    notifyResumeChanged()
   } finally {
     savingPreview.value = false
   }
@@ -506,6 +509,8 @@ const saveEdit = async () => {
     ElMessage.success('已保存')
     editVisible.value = false
     loadLibrary()
+    // 改名/改内容也会影响其他区块下拉里的显示
+    notifyResumeChanged()
   } finally {
     editSaving.value = false
   }
@@ -615,6 +620,8 @@ const removeResume = async (row: Resume) => {
     }
     ElMessage.success('已删除')
     loadLibrary()
+    // 让其他区块的简历下拉同步移除已删简历
+    notifyResumeChanged()
   } catch {
     ElMessage.error('删除失败，请稍后重试')
   }

@@ -6,10 +6,13 @@ import { SECTIONS } from '@/nav'
 import { activeSection, scrollToSection } from '@/utils/handoff'
 import http from '@/http'
 import { authState, clearSession, setGuestQuota } from '@/utils/auth'
+import PasswordDialog from '@/components/PasswordDialog.vue'
 
 const router = useRouter()
 const isGuest = computed(() => authState.user?.role === 'guest')
 const avatarText = computed(() => (authState.user?.username || '访').slice(0, 1).toUpperCase())
+const pwVisible = ref(false)
+const needPassword = computed(() => !isGuest.value && authState.user?.hasPassword === false)
 
 const version = ref('')
 const navRef = ref<HTMLElement>()
@@ -169,10 +172,17 @@ onBeforeUnmount(() => {
         <div class="rail-user-meta">
           <strong>{{ authState.user?.username || '未登录' }}</strong>
           <span v-if="isGuest">访客 · 今日 AI 剩余 {{ authState.guestQuota?.remaining ?? 0 }} 次</span>
+          <span v-else-if="needPassword" class="pw-warn">未设密码 · 仅验证码登录</span>
           <span v-else>{{ authState.user?.roleLabel || '已登录' }}</span>
         </div>
-        <button type="button" class="rail-logout" title="退出登录" @click="logout">退出</button>
+        <div class="rail-user-actions">
+          <button v-if="!isGuest" type="button" class="rail-logout" @click="pwVisible = true">
+            {{ needPassword ? '设密码' : '改密码' }}
+          </button>
+          <button type="button" class="rail-logout" title="退出登录" @click="logout">退出</button>
+        </div>
       </div>
+      <PasswordDialog v-model="pwVisible" />
       <button type="button" class="rail-foot-link" @click="jump('settings')">
         <span class="dot" />
         <span>系统自检</span>
@@ -406,6 +416,22 @@ onBeforeUnmount(() => {
 .rail-logout:hover {
   background: #ffece8;
   color: #d4380d;
+}
+
+.rail-user-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: stretch;
+}
+
+.pw-warn {
+  color: #d46b08 !important;
+}
+
+.rail-user-actions .rail-logout:hover {
+  background: var(--fill-soft, #f0f2f5);
+  color: var(--ink, #1f2329);
 }
 
 .rail-foot {

@@ -34,6 +34,9 @@ public class AuthUser {
     /** 过期时间（epoch 秒） */
     private Long expiresAt;
 
+    /** 是否已设置登录密码（验证码自动注册为 false，登录后可补设） */
+    private boolean hasPassword = true;
+
     public boolean isGuest() {
         return "guest".equals(role);
     }

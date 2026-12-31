@@ -86,6 +86,7 @@ public class AuthInterceptor implements HandlerInterceptor {
                     .role(dbUser.getRole() == null ? "user" : dbUser.getRole())
                     .ownerId(dbUser.getId())
                     .expiresAt(user.getExpiresAt())
+                    .hasPassword(dbUser.getHasPassword() == null || dbUser.getHasPassword() == 1)
                     .build();
         }
 

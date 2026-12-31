@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import teach.aistar.model.CareerPlan;
 import teach.aistar.model.Result;
@@ -38,10 +39,30 @@ public class CareerController {
         return Result.ok(careerService.list());
     }
 
-    /** 近期岗位薪资行情（内置参考数据，滚动展示用） */
+    /** 近期岗位薪资行情（按登录账号隔离，首次访问自动播种默认行情） */
     @GetMapping("market")
     public Result<Map<String, Object>> market() {
         return Result.ok(careerService.market());
+    }
+
+    /** 新增一条行情（收录搜索引擎看到的岗位，可选带来源网址） */
+    @PostMapping("market")
+    public Result<teach.aistar.model.JobMarket> addMarket(@RequestBody Map<String, String> body) {
+        return Result.ok("已添加", careerService.addMarketRow(body));
+    }
+
+    /** 编辑一条行情 */
+    @PutMapping("market/{id}")
+    public Result<teach.aistar.model.JobMarket> updateMarket(@PathVariable Integer id,
+                                                             @RequestBody Map<String, String> body) {
+        return Result.ok("已保存", careerService.updateMarketRow(id, body));
+    }
+
+    /** 删除一条行情 */
+    @DeleteMapping("market/{id}")
+    public Result<Void> deleteMarket(@PathVariable Integer id) {
+        careerService.deleteMarketRow(id);
+        return Result.ok("已删除", null);
     }
 
     @GetMapping("{id}")

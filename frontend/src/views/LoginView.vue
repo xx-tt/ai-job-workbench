@@ -117,6 +117,15 @@ const submit = async () => {
     return
   }
   if (mode.value === 'register') {
+    if (username.includes('@')) {
+      if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(username.toLowerCase())) {
+        ElMessage.warning('邮箱格式不正确')
+        return
+      }
+    } else if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
+      ElMessage.warning('用户名需为 3-24 位字母、数字或下划线，或直接使用邮箱')
+      return
+    }
     if (password.length < 8 || password.length > 64) {
       ElMessage.warning('注册密码长度需为 8-64 位')
       return
@@ -127,6 +136,11 @@ const submit = async () => {
     }
     if (password.toLowerCase() === username.toLowerCase()) {
       ElMessage.warning('密码不能与用户名相同')
+      return
+    }
+    const nick = form.nickname.trim()
+    if (nick && nick.length < 3) {
+      ElMessage.warning('昵称至少 3 个字（留空则默认用用户名）')
       return
     }
   }
@@ -300,15 +314,16 @@ const enterDemo = async () => {
               <el-input
                 v-model="form.username"
                 size="large"
-                placeholder="3-24 位字母、数字或下划线"
+                placeholder="3-24 位字母、数字或下划线，也可直接用邮箱"
                 autocomplete="username"
-                :maxlength="24"
+                :maxlength="64"
               />
+              <span class="field-hint">邮箱验证码注册的账号默认没有密码，先用验证码登录，再到右上角账号区「设密码」。</span>
             </label>
 
             <label v-if="mode === 'register'" class="field">
               <span>昵称 <em>可选</em></span>
-              <el-input v-model="form.nickname" size="large" placeholder="展示用昵称，默认与用户名相同" :maxlength="24" />
+              <el-input v-model="form.nickname" size="large" placeholder="可选，3-32 个任意字符，留空默认用用户名" :maxlength="32" />
             </label>
 
             <label class="field">
@@ -615,6 +630,13 @@ const enterDemo = async () => {
 .code-hint {
   margin: 8px 0 0;
   font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted, #8a94a6);
+}
+
+.field-hint {
+  margin-top: 5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--muted, #8a94a6);
 }

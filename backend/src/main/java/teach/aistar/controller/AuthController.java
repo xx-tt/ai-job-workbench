@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import teach.aistar.auth.AuthContext;
 import teach.aistar.model.Result;
 import teach.aistar.service.AuthService;
 
@@ -65,6 +66,13 @@ public class AuthController {
     @GetMapping("me")
     public Result<Map<String, Object>> me() {
         return Result.ok(authService.me());
+    }
+
+    /** 补设 / 修改登录密码（需登录）：验证码自动注册账号首次设置免验原密码，改密需验原密码 */
+    @PostMapping("set-password")
+    public Result<Map<String, Object>> setPassword(@RequestBody Map<String, String> body) {
+        return Result.ok(authService.setPassword(
+                AuthContext.get(), value(body, "oldPassword"), value(body, "newPassword")));
     }
 
     /** 无状态 JWT：退出只需前端丢弃令牌，这里保留接口以便统一调用与埋点 */

@@ -5,6 +5,8 @@ export interface AuthUserInfo {
   username: string
   role: 'admin' | 'user' | 'guest' | string
   roleLabel: string
+  /** 是否已设置登录密码（验证码自动注册为 false，登录后可补设） */
+  hasPassword?: boolean
 }
 
 export interface GuestQuota {

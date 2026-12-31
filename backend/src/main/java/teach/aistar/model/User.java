@@ -35,5 +35,8 @@ public class User implements Serializable {
     /** 1=正常 0=停用 */
     private Integer status;
 
+    /** 是否已设置登录密码：1=是 0=否（验证码自动注册，待补设） NULL=存量账号视为有 */
+    private Integer hasPassword;
+
     private LocalDateTime createTime;
 }
