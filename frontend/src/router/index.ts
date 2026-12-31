@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { isLoggedIn } from '@/utils/auth'
 
 /**
  * 单页长滚动：所有区块都在 `/` 这一页里，导航靠 #hash 定位。
  * 旧的多页路径全部重定向到对应锚点，历史书签 / 文档里的链接仍然可用。
+ * `/login` 为独立页面（meta.plain），不套侧栏 / 顶栏外壳，未登录访问其他页面会被重定向到这里。
  */
 const LEGACY_ANCHORS: Record<string, string> = {
   '/ai-resume': 'resume',
@@ -20,6 +22,12 @@ const LEGACY_ANCHORS: Record<string, string> = {
 }
 
 const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { plain: true },
+  },
   {
     path: '/',
     name: 'workbench',
@@ -44,6 +52,17 @@ const router = createRouter({
     }
     return { top: 0 }
   },
+})
+
+router.beforeEach((to) => {
+  if (to.name === 'login') {
+    // 已登录时访问登录页直接回工作台（切换账号走侧栏「退出登录」→ 清会话 → 回登录页）
+    return isLoggedIn() ? { path: '/' } : true
+  }
+  if (!isLoggedIn()) {
+    return { name: 'login', query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : {} }
+  }
+  return true
 })
 
 export default router

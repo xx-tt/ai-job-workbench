@@ -1,8 +1,12 @@
 package teach.aistar;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import teach.aistar.auth.AuthContext;
+import teach.aistar.auth.AuthUser;
 import teach.aistar.mapper.InterviewMapper;
 import teach.aistar.mapper.JobMatchMapper;
 import teach.aistar.mapper.ResumeMapper;
@@ -29,6 +33,17 @@ class MapperSmokeTest {
 
     @Autowired
     private WeeklyReportMapper weeklyReportMapper;
+
+    @BeforeEach
+    void setUpAuth() {
+        // 阶段①起 Mapper 读写都按 owner_id 隔离，冒烟测试模拟管理员上下文
+        AuthContext.set(AuthUser.builder().userId(1).username("admin").role("admin").ownerId(1).build());
+    }
+
+    @AfterEach
+    void clearAuth() {
+        AuthContext.clear();
+    }
 
     @Test
     void allMappersShouldWork() {

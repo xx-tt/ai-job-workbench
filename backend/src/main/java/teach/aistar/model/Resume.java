@@ -21,6 +21,9 @@ public class Resume implements Serializable {
 
     private Integer id;
 
+    /** 归属账号 id（数据隔离键，由 Mapper 默认方法从登录上下文写入） */
+    private Integer ownerId;
+
     /** 姓名，对应工作流 key: xingming */
     private String xingming;
 

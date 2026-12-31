@@ -19,6 +19,9 @@ public class Interview implements Serializable {
 
     private Integer id;
 
+    /** 归属账号 id（数据隔离键，由 Mapper 默认方法从登录上下文写入） */
+    private Integer ownerId;
+
     private Integer resumeId;
 
     private String resumeName;

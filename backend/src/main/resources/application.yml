@@ -80,3 +80,16 @@ pii:
 security:
   cors:
     allowed-origins: http://localhost:*,http://127.0.0.1:*
+
+# 认证与数据归属（阶段①）：默认值仅本地演示用，部署请用环境变量覆盖
+app:
+  auth:
+    # HS256 签名密钥：部署务必设置 JWT_SECRET
+    jwt-secret: ${JWT_SECRET:change-me-in-production-ai-job-workbench-2026}
+    # 令牌有效期（小时）
+    token-ttl-hours: ${JWT_TTL_HOURS:24}
+    # jb_user 为空时自动创建的管理员（本地默认 admin / admin123456）
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD:admin123456}
+    # 访客每日 AI 体验次数（按访客会话 + 自然日计数）
+    guest-daily-ai-quota: ${GUEST_DAILY_AI_QUOTA:3}

@@ -12,6 +12,7 @@ import org.springframework.web.context.request.async.AsyncRequestNotUsableExcept
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import teach.aistar.auth.AuthException;
 import teach.aistar.model.Result;
 
 /**
@@ -21,6 +22,14 @@ import teach.aistar.model.Result;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    /** 认证 / 授权类错误：按异常自带状态码返回（401 未登录、409 用户名冲突等） */
+    @ExceptionHandler(AuthException.class)
+    public ResponseEntity<Result<Void>> handleAuth(AuthException e) {
+        log.warn("认证/授权异常: {}", e.getMessage());
+        return ResponseEntity.status(e.getStatus())
+                .body(Result.fail(e.getStatus(), e.getMessage()));
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)

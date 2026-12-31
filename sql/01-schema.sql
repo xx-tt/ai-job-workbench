@@ -7,6 +7,7 @@
 -- 1. 简历库：AI 简历解析工作流的落库表
 CREATE TABLE IF NOT EXISTS `jb_resume` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `xingming`    VARCHAR(64)   DEFAULT NULL COMMENT '姓名',
   `lianxi`      VARCHAR(64)   DEFAULT NULL COMMENT '联系方式',
   `youxiang`    VARCHAR(128)  DEFAULT NULL COMMENT '邮箱',
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `jb_resume` (
 -- 2. 岗位匹配记录：AI 岗位匹配工作流的结果
 CREATE TABLE IF NOT EXISTS `jb_job_match` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `resume_id`   INT           DEFAULT NULL COMMENT '关联简历 id',
   `resume_name` VARCHAR(64)   DEFAULT NULL COMMENT '简历姓名（冗余，方便列表展示）',
   `jd_text`     MEDIUMTEXT    COMMENT '岗位 JD 原文',
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS `jb_job_match` (
 -- 3. 模拟面试：一次面试一行，题目和作答都存 JSON
 CREATE TABLE IF NOT EXISTS `jb_interview` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `resume_id`   INT           DEFAULT NULL COMMENT '关联简历 id',
   `resume_name` VARCHAR(64)   DEFAULT NULL COMMENT '简历姓名（冗余）',
   `jd_text`     TEXT          COMMENT '目标岗位 JD',
@@ -56,6 +59,7 @@ CREATE TABLE IF NOT EXISTS `jb_interview` (
 -- 4. AI 周报
 CREATE TABLE IF NOT EXISTS `jb_weekly_report` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `period`      VARCHAR(64)   DEFAULT NULL COMMENT '周期，如 2026-11-10 ~ 2026-11-16',
   `summary`     TEXT          COMMENT '整体总结',
   `highlights`  TEXT          COMMENT '亮点（JSON 数组字符串）',
@@ -69,6 +73,7 @@ CREATE TABLE IF NOT EXISTS `jb_weekly_report` (
 -- 页面5：AI 岗位推荐（岗位推荐 / 就业预测 / 薪资预测）
 CREATE TABLE IF NOT EXISTS `jb_career_plan` (
   `id`           INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `resume_id`    INT           DEFAULT NULL COMMENT '简历ID（简历删除后置空）',
   `resume_name`  VARCHAR(64)   DEFAULT NULL COMMENT '简历姓名',
   `jobs_json`    LONGTEXT      COMMENT '推荐岗位列表（JSON 数组）',
@@ -84,6 +89,7 @@ CREATE TABLE IF NOT EXISTS `jb_career_plan` (
 -- 6. JD 库：常用岗位 JD 模板，供岗位匹配 / 模拟面试直接复用
 CREATE TABLE IF NOT EXISTS `jb_jd_library` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `title`       VARCHAR(128)  NOT NULL COMMENT '岗位名称',
   `company`     VARCHAR(128)  DEFAULT NULL COMMENT '公司（可空）',
   `tags`        VARCHAR(255)  DEFAULT NULL COMMENT '标签，逗号分隔',
@@ -97,6 +103,7 @@ CREATE TABLE IF NOT EXISTS `jb_jd_library` (
 -- 7. 投递追踪：一条投递一行，stage 为看板列
 CREATE TABLE IF NOT EXISTS `jb_application` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `resume_id`   INT           DEFAULT NULL COMMENT '关联简历 id',
   `resume_name` VARCHAR(64)   DEFAULT NULL COMMENT '简历姓名（冗余）',
   `company`     VARCHAR(128)  NOT NULL COMMENT '公司名称',
@@ -116,11 +123,12 @@ CREATE TABLE IF NOT EXISTS `jb_application` (
 -- 8. 技能缺口「已补」标记：按技能名去重记录勾选状态
 CREATE TABLE IF NOT EXISTS `jb_skill_gap` (
   `id`          INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `owner_id`    INT           DEFAULT NULL COMMENT '归属用户 id',
   `name`        VARCHAR(255)  NOT NULL COMMENT '技能名（归一化后）',
   `done`        TINYINT       NOT NULL DEFAULT 0 COMMENT '1=已补齐',
   `update_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_name` (`name`)
+  UNIQUE KEY `uk_owner_name` (`owner_id`, `name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能缺口勾选状态';
 
 -- 9. 本地真实岗位链接库：搜索插件不可用时，由后端按推荐岗位名做兜底匹配
@@ -138,3 +146,16 @@ CREATE TABLE IF NOT EXISTS `jb_job_link` (
   KEY `idx_job` (`job_name`),
   UNIQUE KEY `uk_url` (`url`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本地真实岗位链接库（兜底用）';
+
+-- 14. 工作台账号：登录 / 注册 / 访客体验（guest 不落库，由 JWT 标识）
+CREATE TABLE IF NOT EXISTS `jb_user` (
+  `id`            INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `username`      VARCHAR(64)   NOT NULL COMMENT '登录名',
+  `password_hash` VARCHAR(100)  NOT NULL COMMENT 'BCrypt 密码哈希',
+  `nickname`      VARCHAR(64)   DEFAULT NULL COMMENT '显示名',
+  `role`          VARCHAR(16)   NOT NULL DEFAULT 'user' COMMENT '角色：admin / user / guest',
+  `status`        TINYINT       NOT NULL DEFAULT 1 COMMENT '1=正常 0=停用',
+  `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台账号';

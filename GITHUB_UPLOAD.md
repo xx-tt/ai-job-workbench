@@ -26,7 +26,7 @@
 | **明文密码清除** | `README.md`、`sql/01-schema.sql` 的建表命令改为交互式 `-p` |
 | **个人信息清除** | `docs/sample-resume.html` 的姓名/电话/邮箱替换为「示例候选人 / 留空」 |
 | **删除高风险文件** | `backend/run.log`、`backend/run.err.log`（含简历正文与联系方式）、`docs/sample-resume.pdf`（真实简历 PDF）、`sql/ai_job_workbench.lnk`（含本机路径） |
-| **替换截图** | 移除 `docs/screenshots/` 全部旧版多页截图（含手机号 / 示例姓名 / 旧界面标注）；改用 4 张当前单页工作台的脱敏实拍图（`01-overview` ~ `04-jd-library`），在 README「界面与截图」一节展示 |
+| **替换截图** | 移除 `docs/screenshots/` 全部旧版多页截图（含手机号 / 示例姓名 / 旧界面标注）；改用 5 张脱敏实拍图（当前单页工作台 `01-overview` ~ `04-jd-library` + 登录页 `05-login`），在 README「界面与截图」一节展示 |
 | **排除依赖与构建产物** | 未复制 `frontend/node_modules`（221 MB）、`frontend/dist`、`backend/target`、`frontend/.vscode` |
 | **加强忽略规则** | `.gitignore` 新增 `.env`、`.env.*`、`docs/sample-resume.pdf` |
 
@@ -58,6 +58,8 @@ $env:COZE_TOKEN="你的扣子PAT"
 ```bat
 :: 1) 建表（首次）
 mysql -h127.0.0.1 -uroot -p suqian2026 < sql\01-schema.sql
+mysql -h127.0.0.1 -uroot -p suqian2026 < sql\03-prompt-lab-seed.sql
+mysql -h127.0.0.1 -uroot -p suqian2026 < sql\04-auth-migration.sql
 
 :: 2) 一键启动前后端
 start-all.bat
@@ -131,5 +133,5 @@ ai_job_workbench_github/
 ├─ backend/             ← 源码 + pom.xml + application.yml（密钥留空）
 ├─ frontend/            ← 源码与配置（不含 node_modules / dist）
 ├─ docs/                ← 搭建文档 + 联调脚本 + 示例简历 HTML + screenshots/（4 张脱敏界面实拍图）
-└─ sql/                 ← 01-schema.sql、02-seed-job-link.sql
+└─ sql/                 ← 01-schema.sql、02-seed、03-prompt-lab-seed、04-auth-migration
 ```

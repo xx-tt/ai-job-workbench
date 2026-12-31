@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
 import { SECTIONS } from '@/nav'
 import { activeSection, scrollToSection } from '@/utils/handoff'
 import http from '@/http'
+import { authState, clearSession, setGuestQuota } from '@/utils/auth'
+
+const router = useRouter()
+const isGuest = computed(() => authState.user?.role === 'guest')
+const avatarText = computed(() => (authState.user?.username || '访').slice(0, 1).toUpperCase())
 
 const version = ref('')
 const navRef = ref<HTMLElement>()
@@ -69,6 +76,38 @@ const loadVersion = async () => {
   }
 }
 
+/** 刷新当前身份与访客剩余配额（跨刷新、多标签页后保持准确） */
+const refreshMe = async () => {
+  try {
+    const res: any = await http.get('/auth/me')
+    if (res?.code === 0 && res.data?.user) {
+      authState.user = res.data.user
+      if (res.data.guestQuota) setGuestQuota(res.data.guestQuota)
+    }
+  } catch {
+    /* 401 由 http 拦截器统一跳回登录页 */
+  }
+}
+
+const logout = async () => {
+  try {
+    await ElMessageBox.confirm('退出后需要重新登录，访客体验剩余次数不会保留。', '退出登录', {
+      type: 'warning',
+      confirmButtonText: '退出登录',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  try {
+    await http.post('/auth/logout', {})
+  } catch {
+    /* 无状态 JWT，登出接口失败也照常清理本地会话 */
+  }
+  clearSession()
+  router.replace({ name: 'login' })
+}
+
 let settleTimer: number | undefined
 
 onMounted(() => {
@@ -82,6 +121,7 @@ onMounted(() => {
     window.setTimeout(measureIndicator, 300)
   })
   loadVersion()
+  refreshMe()
 })
 
 onBeforeUnmount(() => {
@@ -124,6 +164,15 @@ onBeforeUnmount(() => {
     </nav>
 
     <div class="rail-foot">
+      <div class="rail-user">
+        <div class="rail-avatar">{{ avatarText }}</div>
+        <div class="rail-user-meta">
+          <strong>{{ authState.user?.username || '未登录' }}</strong>
+          <span v-if="isGuest">访客 · 今日 AI 剩余 {{ authState.guestQuota?.remaining ?? 0 }} 次</span>
+          <span v-else>{{ authState.user?.roleLabel || '已登录' }}</span>
+        </div>
+        <button type="button" class="rail-logout" title="退出登录" @click="logout">退出</button>
+      </div>
       <button type="button" class="rail-foot-link" @click="jump('settings')">
         <span class="dot" />
         <span>系统自检</span>
@@ -291,6 +340,72 @@ onBeforeUnmount(() => {
 .rail-item.active .rail-wf {
   border-color: rgba(22, 93, 255, 0.35);
   color: var(--brand);
+}
+
+
+.rail-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+
+.rail-avatar {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #165dff 0%, #0b3ec4 100%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rail-user-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.rail-user-meta strong {
+  font-size: 12.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-user-meta span {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-logout {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.rail-logout:hover {
+  background: #ffece8;
+  color: #d4380d;
 }
 
 .rail-foot {

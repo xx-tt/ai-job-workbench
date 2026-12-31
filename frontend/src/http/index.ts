@@ -1,5 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { applyGuestQuotaHeader, clearSession, getToken } from '@/utils/auth'
+import router from '@/router'
 
 /**
  * 统一 axios 实例
@@ -13,6 +15,11 @@ const http = axios.create({
 
 http.interceptors.request.use(
   (config) => {
+    const token = getToken()
+    if (token) {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${token}`
+    }
     return config
   },
   (error) => Promise.reject(error),
@@ -20,6 +27,8 @@ http.interceptors.request.use(
 
 http.interceptors.response.use(
   (response) => {
+    // 访客调用 AI 体验接口后，后端通过响应头回传剩余次数，侧栏就地刷新
+    applyGuestQuotaHeader(response.headers?.['x-guest-quota-remaining'])
     const body = response.data
     // 后端统一返回 {code,msg,data}
     if (body && typeof body === 'object' && 'code' in body) {
@@ -31,12 +40,27 @@ http.interceptors.response.use(
     return body
   },
   (error) => {
+    const status = error?.response?.status
+    const url: string = error?.config?.url || ''
+    const isAuthEntry =
+      url.startsWith('/auth/login') || url.startsWith('/auth/register') || url.startsWith('/auth/demo')
     const msg =
       error?.response?.data?.msg ||
       error?.response?.data?.message ||
       (error?.code === 'ECONNABORTED' ? '请求超时，AI 工作流执行较慢，请稍后重试' : '') ||
       error?.message ||
       '网络异常'
+
+    // 未登录 / 令牌过期：清会话并回到登录页（登录页自身发起的登录、注册、一键体验不跳转）
+    if (status === 401 && !isAuthEntry) {
+      clearSession()
+      ElMessage.error('登录已过期，请重新登录')
+      const current = router.currentRoute.value
+      if (current.name !== 'login') {
+        router.replace({ name: 'login', query: { redirect: current.fullPath } })
+      }
+      return Promise.reject(error)
+    }
     ElMessage.error(msg)
     return Promise.reject(error)
   },

@@ -1,13 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import AppRail from '@/components/AppRail.vue'
 import AppTopbar from '@/components/AppTopbar.vue'
 import AppFooter from '@/components/AppFooter.vue'
 import AiAssistant from '@/components/AiAssistant.vue'
 import ScrollProgress from '@/components/ScrollProgress.vue'
+
+const route = useRoute()
+/** 登录页是独立整页，不套侧栏 / 顶栏 / 助手外壳 */
+const isPlain = computed(() => route.meta.plain === true)
 </script>
 
 <template>
-  <div class="app-shell">
+  <router-view v-if="isPlain" />
+  <div v-else class="app-shell">
     <AppRail class="app-rail" />
     <div class="app-body">
       <AppTopbar />
