@@ -26,6 +26,9 @@ public class User implements Serializable {
 
     private String nickname;
 
+    /** 绑定邮箱（唯一；邮箱验证码登录的凭据） */
+    private String email;
+
     /** admin / user / guest */
     private String role;
 

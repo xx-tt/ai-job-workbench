@@ -47,6 +47,21 @@ public class AuthController {
         return Result.ok("已进入访客体验", data);
     }
 
+    /** 发送邮箱验证码（60 秒冷却 + 每日限额；未配置 SMTP 时降级为日志模式） */
+    @PostMapping("email-code")
+    public Result<Void> emailCode(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        authService.requestEmailCode(value(body, "email"), clientIp(request));
+        return Result.ok("验证码已发送，请查收邮箱", null);
+    }
+
+    /** 邮箱验证码登录：验证码核验通过即证明邮箱持有权，未注册邮箱自动创建账号 */
+    @PostMapping("email-login")
+    public Result<Map<String, Object>> emailLogin(@RequestBody Map<String, String> body, HttpServletRequest request) {
+        Map<String, Object> data = authService.loginByEmail(
+                value(body, "email"), value(body, "code"), clientIp(request));
+        return Result.ok("登录成功", data);
+    }
+
     @GetMapping("me")
     public Result<Map<String, Object>> me() {
         return Result.ok(authService.me());

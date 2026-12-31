@@ -1,22 +1,34 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import http from '@/http'
 import { setSession } from '@/utils/auth'
 
 type Mode = 'login' | 'register'
+type AuthType = 'code' | 'password'
 
 const route = useRoute()
 const router = useRouter()
 
+/** 页签：验证码登录（默认）/ 密码登录 / 注册 */
+const authType = ref<AuthType>('code')
 const mode = ref<Mode>('login')
 const loading = ref(false)
 const demoLoading = ref(false)
-const form = reactive({ username: '', password: '', nickname: '' })
+const form = reactive({ email: '', emailCode: '', username: '', password: '', nickname: '' })
 
-const switchMode = (next: Mode) => {
-  if (mode.value === next) return
+const headTitle = computed(() => {
+  if (authType.value === 'code') return '登录 / 注册'
+  return mode.value === 'login' ? '欢迎回来' : '创建账号'
+})
+const headDesc = computed(() => {
+  if (authType.value === 'code') return '输入邮箱获取验证码即可登录；新邮箱将自动创建账号'
+  return mode.value === 'login' ? '使用用户名和密码登录' : '注册后即可独立保存简历、JD 与投递记录'
+})
+
+const pickTab = (type: AuthType, next: Mode = 'login') => {
+  authType.value = type
   mode.value = next
   form.password = ''
 }
@@ -27,6 +39,71 @@ const targetAfterLogin = (): string => {
   return '/'
 }
 
+/* ---------- 邮箱验证码登录 ---------- */
+const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
+const cooldown = ref(0)
+let cooldownTimer: number | undefined
+
+const startCooldown = () => {
+  cooldown.value = 60
+  cooldownTimer = window.setInterval(() => {
+    cooldown.value -= 1
+    if (cooldown.value <= 0 && cooldownTimer) {
+      window.clearInterval(cooldownTimer)
+      cooldownTimer = undefined
+    }
+  }, 1000)
+}
+onBeforeUnmount(() => {
+  if (cooldownTimer) window.clearInterval(cooldownTimer)
+})
+
+const sendCode = async () => {
+  if (cooldown.value > 0) return
+  const email = form.email.trim()
+  if (!EMAIL_PATTERN.test(email)) {
+    ElMessage.warning('请输入正确的邮箱地址')
+    return
+  }
+  try {
+    const res: any = await http.post('/auth/email-code', { email })
+    if (res?.code === 0) {
+      ElMessage.success(res.msg || '验证码已发送，请查收邮箱（垃圾箱也看看）')
+      startCooldown()
+    }
+  } catch {
+    /* 冷却 / 限额等提示由 http 拦截器统一弹出 */
+  }
+}
+
+const submitEmailCode = async () => {
+  if (loading.value) return
+  const email = form.email.trim()
+  const code = form.emailCode.trim()
+  if (!EMAIL_PATTERN.test(email)) {
+    ElMessage.warning('请输入正确的邮箱地址')
+    return
+  }
+  if (!/^\d{6}$/.test(code)) {
+    ElMessage.warning('请输入 6 位数字验证码')
+    return
+  }
+  loading.value = true
+  try {
+    const res: any = await http.post('/auth/email-login', { email, code })
+    if (res?.code === 0 && res.data?.token) {
+      setSession(res.data)
+      ElMessage.success('登录成功')
+      router.replace(targetAfterLogin())
+    }
+  } catch {
+    /* 验证码错误等提示由拦截器统一弹出 */
+  } finally {
+    loading.value = false
+  }
+}
+
+/* ---------- 用户名密码登录 / 注册 ---------- */
 const submit = async () => {
   if (loading.value) return
   const username = form.username.trim()
@@ -139,8 +216,8 @@ const enterDemo = async () => {
       <section class="form-panel">
         <div class="form-inner">
           <div class="form-head">
-            <h1>{{ mode === 'login' ? '欢迎回来' : '创建账号' }}</h1>
-            <p>{{ mode === 'login' ? '登录后继续你的求职工作台' : '注册后即可独立保存简历、JD 与投递记录' }}</p>
+            <h1>{{ headTitle }}</h1>
+            <p>{{ headDesc }}</p>
           </div>
 
           <div class="mode-tabs" role="tablist">
@@ -148,25 +225,76 @@ const enterDemo = async () => {
               type="button"
               role="tab"
               class="mode-tab"
-              :class="{ active: mode === 'login' }"
-              :aria-selected="mode === 'login'"
-              @click="switchMode('login')"
+              :class="{ active: authType === 'code' }"
+              :aria-selected="authType === 'code'"
+              @click="pickTab('code')"
             >
-              登录
+              验证码登录
             </button>
             <button
               type="button"
               role="tab"
               class="mode-tab"
-              :class="{ active: mode === 'register' }"
-              :aria-selected="mode === 'register'"
-              @click="switchMode('register')"
+              :class="{ active: authType === 'password' && mode === 'login' }"
+              :aria-selected="authType === 'password' && mode === 'login'"
+              @click="pickTab('password', 'login')"
+            >
+              密码登录
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mode-tab"
+              :class="{ active: authType === 'password' && mode === 'register' }"
+              :aria-selected="authType === 'password' && mode === 'register'"
+              @click="pickTab('password', 'register')"
             >
               注册
             </button>
           </div>
 
-          <form class="auth-form" @submit.prevent="submit">
+          <!-- 邮箱验证码登录：新邮箱验证通过后自动创建账号 -->
+          <form v-if="authType === 'code'" class="auth-form" @submit.prevent="submitEmailCode">
+            <label class="field">
+              <span>邮箱</span>
+              <el-input
+                v-model="form.email"
+                size="large"
+                placeholder="you@example.com"
+                autocomplete="email"
+                :maxlength="128"
+              />
+            </label>
+
+            <label class="field">
+              <span>验证码</span>
+              <div class="code-row">
+                <el-input
+                  v-model="form.emailCode"
+                  size="large"
+                  placeholder="6 位数字"
+                  autocomplete="one-time-code"
+                  inputmode="numeric"
+                  :maxlength="6"
+                />
+                <button
+                  type="button"
+                  class="send-btn"
+                  :disabled="cooldown > 0"
+                  @click="sendCode"
+                >
+                  {{ cooldown > 0 ? `${cooldown}s 后重发` : '获取验证码' }}
+                </button>
+              </div>
+            </label>
+
+            <button class="primary-btn" type="submit" :disabled="loading">
+              {{ loading ? '请稍候…' : '验证并登录' }}
+            </button>
+            <p class="code-hint">未注册的邮箱验证通过后会自动创建账号；验证码 5 分钟内有效。</p>
+          </form>
+
+          <form v-else class="auth-form" @submit.prevent="submit">
             <label class="field">
               <span>用户名</span>
               <el-input
@@ -448,6 +576,47 @@ const enterDemo = async () => {
   font-style: normal;
   font-size: 11px;
   color: var(--muted);
+}
+
+.code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.code-row :deep(.el-input) {
+  flex: 1;
+}
+
+.send-btn {
+  flex: 0 0 auto;
+  min-width: 104px;
+  padding: 0 12px;
+  border: 1px solid var(--line, #d9dfeb);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: #165dff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, opacity 0.14s;
+}
+
+.send-btn:hover:not(:disabled) {
+  background: rgba(22, 93, 255, 0.06);
+}
+
+.send-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.code-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted, #8a94a6);
 }
 
 .primary-btn {

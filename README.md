@@ -16,7 +16,7 @@
 
 扩展能力：JD 模板库、技能缺口清单、投递看板（拖拽换阶段）、数据分析、AI 工程化（Prompt 评测台 + 调用监控）、系统自检与站内 AI 助手。
 
-账号体系：注册 / 登录（BCrypt + JWT，8 张业务表按 `owner_id` 隔离）；访客「一键体验」无需注册即可浏览脱敏演示数据并每日体验 3 次 AI 生成，写操作统一返回 403。
+账号体系：邮箱验证码登录（新邮箱验证通过自动注册）+ 用户名密码登录（BCrypt + JWT，8 张业务表按 `owner_id` 隔离）；访客「一键体验」无需注册即可浏览脱敏演示数据并每日体验 3 次 AI 生成，写操作统一返回 403。
 
 ## 界面与截图
 
@@ -79,9 +79,10 @@ ai_job_workbench/
    mysql -h127.0.0.1 -uroot -p suqian2026 < sql\01-schema.sql
    mysql -h127.0.0.1 -uroot -p suqian2026 < sql\03-prompt-lab-seed.sql
    mysql -h127.0.0.1 -uroot -p suqian2026 < sql\04-auth-migration.sql
+   mysql -h127.0.0.1 -uroot -p suqian2026 < sql\05-email-auth.sql
    ```
-   > 已有旧库升级时只需执行 `04-auth-migration.sql`（幂等）：新建 `jb_user`、8 张业务表加 `owner_id` 并回填到管理员、`jb_skill_gap` 唯一键改为 `(owner_id, name)`。
-2. **配置密钥与工作流 ID**：设置环境变量 `DB_PASSWORD` / `QINIU_ACCESS_KEY` / `QINIU_SECRET_KEY` / `COZE_TOKEN` / `JWT_SECRET` / `ADMIN_PASSWORD`（见 `.env.example`），或复制为本地未纳入版本控制的 `application-local.yml`；在 `application.yml` 填入自己扣子空间下的 5 个 `work-flow-*-id` 与 `bot-id`。首次启动若 `jb_user` 为空，会按 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 创建管理员（本地默认 `admin / admin123456`，公网部署务必改掉）
+   > 已有旧库升级时执行 `04-auth-migration.sql` 与 `05-email-auth.sql`（均幂等）：`jb_user` 建表与 `owner_id` 回填、`jb_email_code` 验证码表、`jb_user.email` 唯一列。
+2. **配置密钥与工作流 ID**：设置环境变量 `DB_PASSWORD` / `QINIU_ACCESS_KEY` / `QINIU_SECRET_KEY` / `COZE_TOKEN` / `JWT_SECRET` / `ADMIN_PASSWORD`，以及发验证码用的 `MAIL_USERNAME`（QQ 邮箱）与 `MAIL_AUTH_CODE`（授权码，邮箱设置-账户开启 SMTP 服务后生成；留空则验证码走日志模式，打在控制台）（见 `.env.example`），或复制为本地未纳入版本控制的 `application-local.yml`；在 `application.yml` 填入自己扣子空间下的 5 个 `work-flow-*-id` 与 `bot-id`。首次启动若 `jb_user` 为空，会按 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 创建管理员（本地默认 `admin / admin123456`，公网部署务必改掉）
 3. **启动后端**：`start-backend.bat`，或 `cd backend && mvn spring-boot:run`
 4. **启动前端**：`start-frontend.bat`，或 `cd frontend && npm install && npm run dev`
 5. 浏览器打开 <http://localhost:5173>
@@ -95,6 +96,8 @@ ai_job_workbench/
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/auth/register` | `{username, password, nickname?}` 注册并返回令牌（用户名 3-24 位字母数字下划线，密码 8-64 位且需同时包含字母与数字） |
+| POST | `/api/auth/email-code` | `{email}` 发送邮箱验证码：格式与临时邮箱黑名单校验、60 秒重发冷却、同邮箱每日 10 封 / 单 IP 每日 30 封 |
+| POST | `/api/auth/email-login` | `{email, code}` 验证码登录：验证码 5 分钟有效、错 5 次作废；未注册邮箱验证通过后自动创建账号 |
 | POST | `/api/auth/login` | `{username, password}` 登录 |
 | POST | `/api/auth/demo` | 一键体验：签发访客令牌（只读 + 每日 3 次 AI 体验） |
 | GET | `/api/auth/me` | 当前身份；访客额外返回 `guestQuota{limit, remaining}` |
@@ -165,6 +168,7 @@ ai_job_workbench/
 - **数据安全**：手机号、邮箱、身份证在接口返回、页面展示、调试信息、外发大模型四条出口统一掩码；`/reveal` 为唯一明文入口并写审计；编辑回写时识别掩码态避免覆盖原值；密钥全部环境变量外置，CORS 改来源白名单，开启优雅停机。
 - **账号与数据归属**：BCrypt 密码哈希 + HS256 JWT（JDK 实现，无额外 JWT 依赖）；8 张业务表按 `owner_id` 隔离，Mapper 默认方法统一从登录上下文取归属，任何按 id 读写都带归属条件；访客令牌映射到演示数据集并按会话 + 自然日限制 AI 体验次数。
 - **登录与账号安全**：登录失败节流（同「用户名 + IP」15 分钟内失败 10 次锁定，返回 429）；账号不存在与密码错误的响应文案与耗时一致（占位 BCrypt 比对），防用户名枚举；已登录用户在每个请求上回库核验账号状态与角色，停用 / 删除后旧令牌立即失效；签名比较用常量时间算法，登录失败只记用户名与来源 IP（不落密码），默认 JWT 密钥启动时告警。
+- **邮箱验证码登录**：验证码只存 BCrypt 哈希、5 分钟有效、错 5 次作废该邮箱全部未使用码，核验失败计入登录节流；格式校验 + 一次性邮箱域名黑名单；SMTP 参数环境变量注入，未配置自动降级为日志模式（验证码打印控制台），本地演示零依赖。
 - **自检与测试**：`/api/system/selfcheck` 对扣子鉴权、七牛域名、数据库表做真实探活而非只判配置非空；39 个纯单测 + GitHub Actions CI（后端单测 + 前端 `vue-tsc` 与构建）。
 
 ## 已知限制
@@ -183,4 +187,5 @@ ai_job_workbench/
 | [docs/05-Coze新版接口兼容与排障.md](docs/05-Coze新版接口兼容与排障.md) | 新版 OpenAPI 兼容、错误码与诊断脚本 |
 | [docs/PROMPT_LAB_GUIDE.md](docs/PROMPT_LAB_GUIDE.md) | Prompt 评测台设计、契约校验与复现步骤 |
 | [sql/04-auth-migration.sql](sql/04-auth-migration.sql) | 阶段① 账号与数据归属迁移脚本（幂等） |
+| [sql/05-email-auth.sql](sql/05-email-auth.sql) | 邮箱验证码登录迁移脚本（幂等） |
 | [GITHUB_UPLOAD.md](GITHUB_UPLOAD.md) | 脱敏说明与本地配置步骤 |

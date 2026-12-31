@@ -27,4 +27,26 @@ public class AuthProperties {
 
     /** 访客每日可用的 AI 体验次数（按访客会话 + 自然日计数） */
     private int guestDailyAiQuota = 3;
+
+    /** 邮箱验证码有效期（分钟） */
+    private int emailCodeTtlMinutes = 5;
+
+    /** 同一邮箱重发冷却（秒） */
+    private int emailSendCooldownSeconds = 60;
+
+    /** 同一邮箱每日发送上限 */
+    private int emailDailyLimitPerAddress = 10;
+
+    /** 同一 IP 每日发送上限 */
+    private int emailDailyLimitPerIp = 30;
+
+    /** SMTP 参数：username 留空时自动降级为日志模式 */
+    private String mailHost = "smtp.qq.com";
+
+    private int mailPort = 465;
+
+    private String mailUsername = "";
+
+    /** QQ 邮箱授权码（非登录密码） */
+    private String mailAuthCode = "";
 }

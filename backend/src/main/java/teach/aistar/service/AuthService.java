@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import teach.aistar.auth.AuthContext;
 import teach.aistar.auth.AuthException;
 import teach.aistar.auth.AuthUser;
+import teach.aistar.auth.EmailCodeService;
 import teach.aistar.auth.GuestQuotaService;
 import teach.aistar.auth.JwtUtils;
 import teach.aistar.auth.LoginAttemptService;
@@ -36,17 +37,19 @@ public class AuthService {
     private final JwtUtils jwtUtils;
     private final GuestQuotaService quotaService;
     private final LoginAttemptService loginAttemptService;
+    private final EmailCodeService emailCodeService;
     /** 与真实哈希同构的占位哈希：账号不存在时也做一次 BCrypt 比对，拉平响应耗时，防用户名枚举 */
     private final String dummyPasswordHash;
 
     public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder,
                        JwtUtils jwtUtils, GuestQuotaService quotaService,
-                       LoginAttemptService loginAttemptService) {
+                       LoginAttemptService loginAttemptService, EmailCodeService emailCodeService) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.quotaService = quotaService;
         this.loginAttemptService = loginAttemptService;
+        this.emailCodeService = emailCodeService;
         this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -101,6 +104,62 @@ public class AuthService {
             throw new AuthException(403, "账号已停用，请联系管理员");
         }
         return session(toAuthUser(user), "登录成功");
+    }
+
+    /**
+     * 发送邮箱验证码（委托 EmailCodeService，含冷却与限额）
+     */
+    public void requestEmailCode(String email, String clientIp) {
+        emailCodeService.send(email, clientIp);
+    }
+
+    /**
+     * 邮箱验证码登录：
+     * - 验证码核验通过即证明邮箱持有权；邮箱未注册时自动创建账号（无感注册）；
+     * - 已停用账号拒绝登录；新账号角色 user，用户名从邮箱前缀派生并保证唯一。
+     */
+    public Map<String, Object> loginByEmail(String email, String code, String clientIp) {
+        String normalized = email == null ? "" : email.trim().toLowerCase();
+        emailCodeService.verify(normalized, code, clientIp);
+
+        User user = userMapper.findByEmail(normalized);
+        if (user == null) {
+            user = createEmailUser(normalized);
+            log.info("邮箱验证码登录自动注册 id={} email={}", user.getId(), EmailCodeService.maskEmail(normalized));
+        }
+        if (user.getStatus() == null || user.getStatus() != 1) {
+            throw new AuthException(403, "账号已停用，请联系管理员");
+        }
+        return session(toAuthUser(user), "登录成功");
+    }
+
+    /** 由邮箱创建新账号：用户名取邮箱前缀（非法字符转下划线，重名追加序号） */
+    private User createEmailUser(String email) {
+        String local = email.substring(0, email.indexOf('@'));
+        String base = local.replaceAll("[^A-Za-z0-9_]", "_");
+        if (base.length() < 3) {
+            base = "user_" + base;
+        }
+        if (base.length() > 20) {
+            base = base.substring(0, 20);
+        }
+        String username = base;
+        int suffix = 1;
+        while (userMapper.findByUsername(username) != null) {
+            username = (base + suffix++);
+            if (username.length() > 24) {
+                username = username.substring(0, 20) + suffix;
+            }
+        }
+        User user = new User();
+        user.setUsername(username);
+        user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+        user.setNickname(local);
+        user.setEmail(email);
+        user.setRole("user");
+        user.setStatus(1);
+        userMapper.save(user);
+        return user;
     }
 
     /** 一键体验：签发访客会话，读取演示数据集（管理员账号的数据），写操作受限于只读策略 */

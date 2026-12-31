@@ -1,7 +1,7 @@
 -- =============================================================
 -- AI 智能求职工作台 · 建表脚本
 -- 库：suqian2026   表前缀：jb_
--- 执行：mysql -h127.0.0.1 -uroot -p suqian2026 < 01-schema.sql
+-- 执行：mysql -h127.0.0.1 -uroot -p<你的DB_PASSWORD> suqian2026 < 01-schema.sql
 -- =============================================================
 
 -- 1. 简历库：AI 简历解析工作流的落库表
@@ -153,9 +153,27 @@ CREATE TABLE IF NOT EXISTS `jb_user` (
   `username`      VARCHAR(64)   NOT NULL COMMENT '登录名',
   `password_hash` VARCHAR(100)  NOT NULL COMMENT 'BCrypt 密码哈希',
   `nickname`      VARCHAR(64)   DEFAULT NULL COMMENT '显示名',
+  `email`         VARCHAR(128)  DEFAULT NULL COMMENT '绑定邮箱（唯一）',
   `role`          VARCHAR(16)   NOT NULL DEFAULT 'user' COMMENT '角色：admin / user / guest',
   `status`        TINYINT       NOT NULL DEFAULT 1 COMMENT '1=正常 0=停用',
   `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_username` (`username`)
+  UNIQUE KEY `uk_username` (`username`),
+  UNIQUE KEY `uk_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台账号';
+
+-- 15. 邮箱验证码：只存 BCrypt 哈希，5 分钟有效，错 5 次作废
+CREATE TABLE IF NOT EXISTS `jb_email_code` (
+  `id`            INT           NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `email`         VARCHAR(128)  NOT NULL COMMENT '收件邮箱',
+  `code_hash`     VARCHAR(100)  NOT NULL COMMENT 'BCrypt 验证码哈希',
+  `purpose`       VARCHAR(16)   NOT NULL DEFAULT 'login' COMMENT '用途：login',
+  `attempt_count` INT           NOT NULL DEFAULT 0 COMMENT '错误尝试次数',
+  `used`          TINYINT       NOT NULL DEFAULT 0 COMMENT '0=未使用 1=已使用/作废',
+  `sender_ip`     VARCHAR(64)   DEFAULT NULL COMMENT '发起发送的来源 IP（限额与审计用）',
+  `expire_time`   DATETIME      NOT NULL COMMENT '过期时间（发送后 5 分钟）',
+  `create_time`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_email_time` (`email`, `create_time`),
+  KEY `idx_ip_time` (`sender_ip`, `create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='邮箱验证码';

@@ -93,3 +93,14 @@ app:
     admin-password: ${ADMIN_PASSWORD:admin123456}
     # 访客每日 AI 体验次数（按访客会话 + 自然日计数）
     guest-daily-ai-quota: ${GUEST_DAILY_AI_QUOTA:3}
+    # 邮箱验证码：5 分钟有效、60 秒重发冷却、同邮箱每日 10 封、单 IP 每日 30 封、错 5 次作废
+    email-code-ttl-minutes: ${EMAIL_CODE_TTL_MINUTES:5}
+    email-send-cooldown-seconds: ${EMAIL_SEND_COOLDOWN_SECONDS:60}
+    email-daily-limit-per-address: ${EMAIL_DAILY_LIMIT_PER_ADDRESS:10}
+    email-daily-limit-per-ip: ${EMAIL_DAILY_LIMIT_PER_IP:30}
+    # QQ 邮箱 SMTP：MAIL_AUTH_CODE 填 QQ 邮箱设置-账户里生成的 16 位授权码（不是登录密码）
+    # 留空时自动降级为日志模式——验证码打印到控制台，本地演示不依赖 SMTP
+    mail-host: ${MAIL_HOST:smtp.qq.com}
+    mail-port: ${MAIL_PORT:465}
+    mail-username: ${MAIL_USERNAME:}
+    mail-auth-code: ${MAIL_AUTH_CODE:}

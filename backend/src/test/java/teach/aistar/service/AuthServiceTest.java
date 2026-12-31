@@ -7,6 +7,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import teach.aistar.auth.AuthException;
 import teach.aistar.auth.AuthProperties;
 import teach.aistar.auth.AuthUser;
+import teach.aistar.auth.EmailCodeService;
 import teach.aistar.auth.GuestQuotaService;
 import teach.aistar.auth.JwtUtils;
 import teach.aistar.auth.LoginAttemptService;
@@ -20,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -36,6 +40,7 @@ class AuthServiceTest {
     private JwtUtils jwtUtils;
     private GuestQuotaService quotaService;
     private LoginAttemptService loginAttemptService;
+    private EmailCodeService emailCodeService;
     private AuthService authService;
 
     @BeforeEach
@@ -48,7 +53,9 @@ class AuthServiceTest {
         jwtUtils = new JwtUtils(props);
         quotaService = new GuestQuotaService(props);
         loginAttemptService = new LoginAttemptService();
-        authService = new AuthService(userMapper, encoder, jwtUtils, quotaService, loginAttemptService);
+        emailCodeService = mock(EmailCodeService.class);
+        authService = new AuthService(userMapper, encoder, jwtUtils, quotaService,
+                loginAttemptService, emailCodeService);
     }
 
     @Test
@@ -208,5 +215,64 @@ class AuthServiceTest {
     void demoShouldFailWhenNoAdminExists() {
         when(userMapper.findFirstAdminId()).thenReturn(null);
         assertThrows(IllegalStateException.class, () -> authService.demo());
+    }
+
+    @Test
+    void emailLoginShouldIssueTokenForExistingUser() {
+        when(emailCodeService.verify(any(), any(), any())).thenReturn(true);
+        User stored = new User();
+        stored.setId(7);
+        stored.setUsername("emma");
+        stored.setEmail("emma@qq.com");
+        stored.setRole("user");
+        stored.setStatus(1);
+        when(userMapper.findByEmail("emma@qq.com")).thenReturn(stored);
+
+        Map<String, Object> res = authService.loginByEmail("Emma@QQ.com ", "123456", "1.1.1.1");
+        AuthUser parsed = jwtUtils.parse((String) res.get("token"));
+        assertEquals(7, parsed.getUserId());
+        assertEquals("emma", parsed.getUsername());
+        assertEquals(7, parsed.getOwnerId());
+    }
+
+    @Test
+    void emailLoginShouldAutoRegisterNewEmail() {
+        when(emailCodeService.verify(any(), any(), any())).thenReturn(true);
+        when(userMapper.findByEmail("newbie@163.com")).thenReturn(null);
+        when(userMapper.findByUsername("newbie")).thenReturn(null);
+        when(userMapper.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(9);
+            return 1;
+        });
+
+        Map<String, Object> res = authService.loginByEmail("newbie@163.com", "654321", "1.1.1.1");
+        AuthUser parsed = jwtUtils.parse((String) res.get("token"));
+        assertEquals(9, parsed.getUserId());
+        assertEquals("user", parsed.getRole());
+
+        org.mockito.ArgumentCaptor<User> captor = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userMapper).save(captor.capture());
+        assertEquals("newbie@163.com", captor.getValue().getEmail());
+        assertNotNull(captor.getValue().getPasswordHash(), "自动注册也应写入占位密码哈希（防空密码登录）");
+    }
+
+    @Test
+    void emailLoginShouldPropagateVerifyFailureAndRejectDisabledAccount() {
+        doThrow(new AuthException(401, "验证码错误"))
+                .when(emailCodeService).verify(any(), any(), any());
+        AuthException bad = assertThrows(AuthException.class,
+                () -> authService.loginByEmail("x@qq.com", "000000", "1.1.1.1"));
+        assertEquals(401, bad.getStatus());
+
+        doReturn(true).when(emailCodeService).verify(any(), any(), any());
+        User disabled = new User();
+        disabled.setId(8);
+        disabled.setUsername("gone");
+        disabled.setStatus(0);
+        when(userMapper.findByEmail("gone@qq.com")).thenReturn(disabled);
+        AuthException stopped = assertThrows(AuthException.class,
+                () -> authService.loginByEmail("gone@qq.com", "123456", "1.1.1.1"));
+        assertEquals(403, stopped.getStatus());
     }
 }

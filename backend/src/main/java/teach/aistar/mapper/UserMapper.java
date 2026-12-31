@@ -13,16 +13,20 @@ import teach.aistar.model.User;
 @Mapper
 public interface UserMapper {
 
-    @Insert("insert into jb_user(username, password_hash, nickname, role, status) "
-            + "values(#{username}, #{passwordHash}, #{nickname}, #{role}, #{status})")
+    @Insert("insert into jb_user(username, password_hash, nickname, email, role, status) "
+            + "values(#{username}, #{passwordHash}, #{nickname}, #{email}, #{role}, #{status})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int save(User user);
 
-    @Select("select id, username, password_hash, nickname, role, status, create_time "
+    @Select("select id, username, password_hash, nickname, email, role, status, create_time "
             + "from jb_user where username = #{username} limit 1")
     User findByUsername(@Param("username") String username);
 
-    @Select("select id, username, password_hash, nickname, role, status, create_time "
+    @Select("select id, username, password_hash, nickname, email, role, status, create_time "
+            + "from jb_user where email = #{email} limit 1")
+    User findByEmail(@Param("email") String email);
+
+    @Select("select id, username, password_hash, nickname, email, role, status, create_time "
             + "from jb_user where id = #{id}")
     User findById(@Param("id") Integer id);
 

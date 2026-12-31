@@ -29,7 +29,9 @@ public final class GuestAccessPolicy {
             "/health",
             "/auth/login",
             "/auth/register",
-            "/auth/demo"
+            "/auth/demo",
+            "/auth/email-code",
+            "/auth/email-login"
     );
 
     private GuestAccessPolicy() {
